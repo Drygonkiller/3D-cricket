@@ -1,0 +1,102 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Verify stadium input and prepare build directory
+        shell: bash
+        run: |
+          if [[ ! -s Assets/Ground/RealGround.fbx ]]; then
+            echo 'RealGround.fbx is missing. Run the Generate stadium workflow first.' >&2
+            exit 1
+          fi
+          mkdir -p Builds
+
+      - name: Build Android APK
+        id: build
+        uses: game-ci/unity-builder@v4
+        continue-on-error: true
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: 6000.3.10f1
+          targetPlatform: Android
+          buildMethod: RealGroundCricket.Editor.AndroidBuild.Build
+          buildName: RealGroundCricket3D
+          buildsPath: Builds
+          androidTargetSdkVersion: AndroidApiLevel35
+          versioning: None
+          enableGpu: true
+          customParameters: -logFile /github/workspace/Builds/android-build.log
+
+      - name: Prepare a throwaway debug key for a signing failure
+        id: debug_key
+        if: ${{ steps.build.outcome == 'failure' }}
+        shell: bash
+        run: |
+          log=Builds/android-build.log
+          if [[ ! -s "$log" ]] || ! grep -Eiq \
+            'validateSigning|Failed to (sign|read key|load keystore)|Keystore.*(not found|password|tampered|invalid)|No key with alias|signing config.*missing' "$log"; then
+            echo 'The build failed without a signing error. See the Unity build logs.' >&2
+            exit 1
+          fi
+
+          # GameCI mounts _github_home as /root inside its Linux container.
+          debug_dir="$RUNNER_TEMP/_github_home/.android"
+          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 700 "$debug_dir"
+          rm -f -- "$debug_dir/debug.keystore" Builds/RealGroundCricket3D.apk
+          keytool -genkeypair -noprompt -storetype JKS -keystore "$debug_dir/debug.keystore" \
+            -storepass android -keypass android -alias androiddebugkey \
+            -dname 'CN=Android Debug,O=Android,C=US' -keyalg RSA -keysize 2048 -validity 365
+          chmod 600 "$debug_dir/debug.keystore"
+
+      - name: Retry Android build with the debug key
+        if: ${{ steps.debug_key.outcome == 'success' }}
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: 6000.3.10f1
+          targetPlatform: Android
+          buildMethod: RealGroundCricket.Editor.AndroidBuild.Build
+          buildName: RealGroundCricket3D
+          buildsPath: Builds
+          androidTargetSdkVersion: AndroidApiLevel35
+          versioning: None
+          enableGpu: true
+          allowDirtyBuild: true
+          customParameters: -logFile /github/workspace/Builds/android-retry.log
+
+      - name: Print Unity build logs
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          for log in Builds/android-build.log Builds/android-retry.log; do
+            if [[ -s "$log" ]]; then
+              echo "--- $log ---"
+              tail -n 100 "$log"
+            fi
+          done
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: apk
+          path: Builds/RealGroundCricket3D.apk
+          retention-days: 30
+          if-no-files-found: error
