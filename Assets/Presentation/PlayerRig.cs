@@ -14,6 +14,10 @@ namespace RealGroundCricket.Presentation
         private enum Joint { Hips, Spine, Chest, Neck, Head, RightUpperArm, RightLowerArm, RightHand,
             LeftUpperArm, LeftLowerArm, LeftHand, RightUpperLeg, RightLowerLeg, RightFoot, LeftUpperLeg, LeftLowerLeg, LeftFoot }
 
+        private static readonly string[] HumanJointNames = {
+            "Hips", "Spine", "Chest", "Neck", "Head", "Right Upper Arm", "Right Lower Arm", "Right Hand",
+            "Left Upper Arm", "Left Lower Arm", "Left Hand", "Right Upper Leg", "Right Lower Leg", "Right Foot",
+            "Left Upper Leg", "Left Lower Leg", "Left Foot" };
         private static readonly int[] Parents = { -1,0,1,2,3,2,5,6,2,8,9,0,11,12,0,14,15 };
         private static readonly Vector3[] Offsets = {
             new Vector3(0,.98f,0), new Vector3(0,.14f,0), new Vector3(0,.29f,0), new Vector3(0,.14f,0), new Vector3(0,.105f,0),
@@ -107,7 +111,7 @@ namespace RealGroundCricket.Presentation
             skeleton[0] = new SkeletonBone { name = root.name, position = Vector3.zero, rotation = Quaternion.identity, scale = Vector3.one };
             for (int i = 0; i < joints.Length; i++)
             {
-                h[i] = new HumanBone { boneName = joints[i].name, humanName = joints[i].name, limit = new HumanLimit { useDefaultValues = true } };
+                h[i] = new HumanBone { boneName = joints[i].name, humanName = HumanJointNames[i], limit = new HumanLimit { useDefaultValues = true } };
                 skeleton[i+1] = new SkeletonBone { name = joints[i].name, position = Offsets[i], rotation = Quaternion.identity, scale = Vector3.one };
             }
             // Build a proper T-pose avatar while preserving the authored geometry bind pose.
@@ -118,7 +122,12 @@ namespace RealGroundCricket.Presentation
                 upperArmTwist = .5f, lowerArmTwist = .5f, upperLegTwist = .5f, lowerLegTwist = .5f, feetSpacing = 0 };
             var avatar = AvatarBuilder.BuildHumanAvatar(root.gameObject, description);
             joints[5].localRotation = Quaternion.identity; joints[8].localRotation = Quaternion.identity;
-            if (!avatar.isValid || !avatar.isHuman) { Object.Destroy(avatar); return; }
+            if (!avatar || !avatar.isValid || !avatar.isHuman)
+            {
+                Debug.LogWarning($"Mixamo humanoid avatar validation failed for '{root.name}'. Using procedural animation.", root);
+                Object.Destroy(avatar);
+                return;
+            }
             var animator = root.gameObject.AddComponent<Animator>(); animator.avatar = avatar; animator.applyRootMotion = false;
             graph = PlayableGraph.Create(root.name); graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
             mixer = AnimationMixerPlayable.Create(graph, 3);

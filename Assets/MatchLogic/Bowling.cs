@@ -212,7 +212,7 @@ namespace RealGroundCricket.MatchLogic
             for (int i = 1; i < Samples.Count; i++)
             {
                 Ball a = Samples[i - 1], b = Samples[i];
-                if (a.Bounces == 0 && b.Bounces > 0) pitchedInLine = b.Position.X < Ground.WicketWidth / 2 + BallPhysics.Radius;
+                if (a.Bounces == 0 && b.Bounces > 0) pitchedInLine = MathF.Abs(b.Position.X) <= Ground.WicketWidth / 2 + BallPhysics.Radius;
                 if (b.Position.Z < Ground.Stumps) continue;
                 float fraction = (Ground.Stumps - a.Position.Z) / (b.Position.Z - a.Position.Z);
                 V position = V.Lerp(a.Position, b.Position, fraction);

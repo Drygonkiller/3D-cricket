@@ -138,6 +138,20 @@ namespace RealGroundCricket.Tests
         }
 
         [Test]
+        public void DeliveryPitchingOutsideLegIsNotLbwEvenIfItWouldHitStumps()
+        {
+            var delivery = new Delivery(1, Line.Leg, Length.Good, 115, -.12f, 3.5f, swing: 4.2f);
+            var flight = BallPhysics.Bowl(delivery);
+            var bounce = flight.Samples.First(sample => sample.Bounces > 0);
+            var lateSwipe = new Swipe(-.4f, -.55f, .20f, 90);
+
+            Assert.That(bounce.Position.X, Is.LessThan(-Ground.WicketWidth));
+            Assert.That(flight.HitsStumps(out bool pitchedInLine), Is.True);
+            Assert.That(Batting.Resolve(flight, lateSwipe).Score.Wicket, Is.EqualTo(Dismissal.None));
+            Assert.That(pitchedInLine, Is.False);
+        }
+
+        [Test]
         public void RiskySecondRunCanEndWithARunOut()
         {
             var flight = BallPhysics.Bowl(Delivery.FromSeed(6));
