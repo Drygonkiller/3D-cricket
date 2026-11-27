@@ -1,0 +1,14 @@
+/Library/
+/Logs/
+/Temp/
+/UserSettings/
+/Builds/
+/TestResults/
+/*.log
+/EditModeResults.xml
+*.csproj
+*.sln
+*.blend1
+__pycache__/
+/Assets/MixamoLocal/
+/Assets/MixamoLocal.meta

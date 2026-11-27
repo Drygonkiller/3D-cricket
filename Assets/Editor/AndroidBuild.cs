@@ -1,0 +1,218 @@
+using System;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.Build;
+using UnityEditor.Build.Reporting;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using RealGroundCricket.Presentation;
+
+namespace RealGroundCricket.Editor
+{
+    public static class AndroidBuild
+    {
+        private const string Art = "Assets/Ground/";
+        private const string Output = "Assets/Stadium";
+        private const string SceneFile = Output + "/RealGround.unity";
+        private const string Fbx = Art + "RealGround.fbx";
+
+        [MenuItem("Cricket/Build Android APK")]
+        public static void Build()
+        {
+            if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Android, BuildTarget.Android))
+                throw new BuildFailedException("Unity Android Build Support is required.");
+            if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android &&
+                !EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android))
+                throw new BuildFailedException("Open Unity with -buildTarget Android.");
+            Generate();
+            PlayerSettings.productName = "Real Ground Cricket 3D";
+            PlayerSettings.companyName = "Drygonkiller";
+            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.drygonkiller.realgroundcricket3d");
+            PlayerSettings.bundleVersion = "0.1.0";
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
+            PlayerSettings.allowedAutorotateToLandscapeLeft = true;
+            PlayerSettings.allowedAutorotateToLandscapeRight = true;
+            PlayerSettings.allowedAutorotateToPortrait = false;
+            PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
+            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel25;
+            PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
+            PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
+            PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] {GraphicsDeviceType.OpenGLES3});
+            EditorUserBuildSettings.buildAppBundle = false;
+            Directory.CreateDirectory("Builds");
+            bool profiling = Environment.GetCommandLineArgs().Contains("-profileDevice");
+            string path = "Builds/RealGroundCricket3D" + (profiling ? "-profile" : "") + ".apk";
+            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            {
+                scenes = new[] { SceneFile }, locationPathName = path, target = BuildTarget.Android,
+                options = BuildOptions.CompressWithLz4HC | (profiling ? BuildOptions.Development : BuildOptions.None),
+            });
+            if (report.summary.result != BuildResult.Succeeded) throw new BuildFailedException(report.summary.result.ToString());
+            Debug.Log($"RGC_APK file={path} bytes={new FileInfo(path).Length}");
+        }
+
+        [MenuItem("Cricket/Generate Stadium and Bake Lighting")]
+        public static void Generate()
+        {
+            if (!File.Exists(Fbx)) throw new BuildFailedException("Generate the stadium with Tools/Blender/build_ground.py first.");
+            if (!AssetDatabase.IsValidFolder(Output)) AssetDatabase.CreateFolder("Assets","Stadium");
+            SetupPipeline();
+            AssetDatabase.ImportAsset(Fbx, ImportAssetOptions.ForceSynchronousImport);
+            var model = (ModelImporter)AssetImporter.GetAtPath(Fbx);
+            if (!model.generateSecondaryUV || model.materialImportMode != ModelImporterMaterialImportMode.None || model.importAnimation)
+            {
+                model.generateSecondaryUV = true; model.materialImportMode = ModelImporterMaterialImportMode.None;
+                model.importAnimation = false; model.importCameras = false; model.importLights = false;
+                model.SaveAndReimport();
+            }
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
+            var stadium = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(Fbx));
+            stadium.name = "Real Ground Stadium | 1 unit = 1 metre";
+            PrefabUtility.UnpackPrefabInstance(stadium,PrefabUnpackMode.Completely,InteractionMode.AutomatedAction);
+            Renderer score = null;
+            long triangleCount = 0;
+            foreach (var renderer in stadium.GetComponentsInChildren<MeshRenderer>())
+            {
+                string name = renderer.gameObject.name;
+                if (name == "Big_Screen") score = renderer;
+                renderer.sharedMaterials = new[] { ResolveMaterial(name) };
+                var mesh = renderer.GetComponent<MeshFilter>().sharedMesh;
+                for (int i = 0; i < mesh.subMeshCount; i++) triangleCount += mesh.GetIndexCount(i) / 3;
+                bool crowd = name.StartsWith("Crowd_",StringComparison.Ordinal);
+                if (crowd || name == "Big_Screen")
+                {
+                    renderer.shadowCastingMode = ShadowCastingMode.Off; renderer.receiveShadows = false;
+                }
+                else
+                {
+                    // The stumps share the chalk mesh. All other static shadows come from the bake.
+                    renderer.shadowCastingMode = name.EndsWith("_Chalk",StringComparison.Ordinal) ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                    GameObjectUtility.SetStaticEditorFlags(renderer.gameObject,StaticEditorFlags.ContributeGI | StaticEditorFlags.BatchingStatic);
+                }
+            }
+            if (score == null || triangleCount > 60000) throw new BuildFailedException("Stadium geometry or score screen invalid.");
+            Debug.Log($"RGC_GEOMETRY stadium_imported_triangles={triangleCount}");
+
+            var day = new GameObject("Day sun",typeof(Light)).GetComponent<Light>();
+            day.type = LightType.Directional; day.color = new Color(1,.965f,.872f); day.intensity = 1.28f;
+            day.transform.rotation = Quaternion.Euler(48,-29,0); day.shadows = LightShadows.Soft;
+            day.lightmapBakeType = LightmapBakeType.Mixed; RenderSettings.sun = day;
+            RenderSettings.skybox = MaterialAsset("Sky",Shader.Find("Real Ground/Day Sky"),Color.white);
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(.58f,.69f,.78f);
+            RenderSettings.ambientEquatorColor = new Color(.42f,.49f,.53f);
+            RenderSettings.ambientGroundColor = new Color(.32f,.34f,.27f);
+            RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogColor = new Color(.66f,.76f,.80f); RenderSettings.fogStartDistance = 89; RenderSettings.fogEndDistance = 176;
+
+            var camera = new GameObject("Broadcast camera",typeof(Camera),typeof(AudioListener)).GetComponent<Camera>();
+            camera.tag = "MainCamera"; camera.transform.position = new Vector3(43,34,-53);
+            camera.transform.LookAt(Vector3.zero); camera.nearClipPlane = .18f; camera.farClipPlane = 213;
+            camera.clearFlags = CameraClearFlags.Skybox;
+            camera.allowHDR = false; camera.allowMSAA = false;
+            var controller = new GameObject("Cricket Broadcast",typeof(Broadcast)).GetComponent<Broadcast>();
+            controller.television = camera; controller.bigScreen = score; controller.litShader = Shader.Find("Universal Render Pipeline/Lit");
+            controller.mixamoBases = new[] { FindClip("Idle"), FindClip("Run"), FindClip("Celebrate") };
+
+            Lightmapping.lightingSettings = LightingAsset();
+            EditorSceneManager.SaveScene(scene,SceneFile);
+            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(SceneFile,true) };
+            if (!Lightmapping.Bake()) throw new BuildFailedException("The stadium lightmap bake failed.");
+            EditorSceneManager.SaveScene(scene);
+            AssetDatabase.SaveAssets();
+        }
+
+        private static LightingSettings LightingAsset()
+        {
+            string path = Output + "/Day.lighting";
+            var settings = AssetDatabase.LoadAssetAtPath<LightingSettings>(path);
+            if (!settings) { settings = new LightingSettings(); AssetDatabase.CreateAsset(settings,path); }
+            settings.bakedGI = true; settings.realtimeGI = false; settings.mixedBakeMode = MixedLightingMode.Subtractive;
+            settings.lightmapResolution = 4; settings.lightmapMaxSize = 1024;
+            EditorUtility.SetDirty(settings);
+            return settings;
+        }
+
+        private static void SetupPipeline()
+        {
+            string rendererPath = Output + "/Renderer.asset";
+            var renderer = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(rendererPath);
+            if (!renderer) { renderer = ScriptableObject.CreateInstance<UniversalRendererData>(); AssetDatabase.CreateAsset(renderer,rendererPath); }
+            string pipelinePath = Output + "/MobileForward.asset";
+            var pipeline = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(pipelinePath);
+            if (!pipeline)
+            {
+                pipeline = UniversalRenderPipelineAsset.Create(renderer);
+                AssetDatabase.CreateAsset(pipeline,pipelinePath);
+            }
+            pipeline.renderScale = .82f; pipeline.supportsHDR = false; pipeline.msaaSampleCount = 1;
+            pipeline.shadowDistance = 58; pipeline.shadowCascadeCount = 1;
+            var serialized = new SerializedObject(pipeline);
+            serialized.FindProperty("m_MainLightShadowmapResolution").intValue = 1024;
+            serialized.FindProperty("m_AdditionalLightShadowsSupported").boolValue = false;
+            serialized.FindProperty("m_SoftShadowsSupported").boolValue = true;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(pipeline);
+            GraphicsSettings.defaultRenderPipeline = pipeline;
+            QualitySettings.renderPipeline = null;
+        }
+
+        private static Material ResolveMaterial(string name)
+        {
+            string suffix = name.Substring(name.LastIndexOf('_') + 1);
+            Shader lit = Shader.Find("Universal Render Pipeline/Lit");
+            switch (suffix)
+            {
+                case "MownGrass": return MaterialAsset(suffix,lit,Color.white,"Outfield2048");
+                case "WornPitch": return MaterialAsset(suffix,lit,Color.white,"Pitch1024x256");
+                case "Advertising": return MaterialAsset(suffix,Shader.Find("Universal Render Pipeline/Unlit"),Color.white,"AdvertisingAtlas");
+                case "Crowd": return MaterialAsset(suffix,Shader.Find("Real Ground/Crowd Impostors"),Color.white,"CrowdAtlas");
+                case "Screen": return MaterialAsset(suffix,Shader.Find("Universal Render Pipeline/Unlit"),Color.white);
+                case "Rope": return MaterialAsset(suffix,lit,new Color(.91f,.86f,.64f));
+                case "PracticeSquare": return MaterialAsset(suffix,lit,new Color(.56f,.49f,.30f));
+                case "Concrete": return MaterialAsset(suffix,lit,new Color(.45f,.51f,.55f));
+                case "Chalk": return MaterialAsset(suffix,lit,new Color(.91f,.89f,.82f));
+                case "Steel": return MaterialAsset(suffix,lit,new Color(.09f,.14f,.18f));
+                case "Roof": return MaterialAsset(suffix,lit,new Color(.20f,.31f,.35f));
+                case "Trees": return MaterialAsset(suffix,lit,new Color(.11f,.24f,.17f));
+                default: return MaterialAsset(suffix,lit,new Color(.31f,.40f,.45f));
+            }
+        }
+
+        private static Material MaterialAsset(string name,Shader shader,Color color,string map = null)
+        {
+            string path = $"{Output}/{name}.mat";
+            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!material) { material = new Material(shader); AssetDatabase.CreateAsset(material,path); }
+            material.shader = shader;
+            if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor",color);
+            if (material.HasProperty("_Smoothness")) material.SetFloat("_Smoothness",.13f);
+            if (map != null)
+            {
+                var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(Art + map + ".png");
+                if (!texture) throw new BuildFailedException("Missing stadium texture " + map);
+                material.SetTexture("_BaseMap",texture);
+            }
+            if (name == "Advertising" || name == "Screen")
+                if (material.HasProperty("_Cull")) material.SetFloat("_Cull",(float)CullMode.Off);
+            EditorUtility.SetDirty(material);
+            return material;
+        }
+
+        private static AnimationClip FindClip(string name)
+        {
+            string path = "Assets/MixamoLocal/" + name + ".fbx";
+            var importer = AssetImporter.GetAtPath(path) as ModelImporter;
+            if (importer == null) return null;
+            if (importer.animationType != ModelImporterAnimationType.Human)
+            { importer.animationType = ModelImporterAnimationType.Human; importer.SaveAndReimport(); }
+            return AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>()
+                .FirstOrDefault(clip => !clip.name.StartsWith("__preview__",StringComparison.Ordinal));
+        }
+    }
+}

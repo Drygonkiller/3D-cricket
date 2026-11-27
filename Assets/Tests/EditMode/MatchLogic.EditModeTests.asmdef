@@ -1,0 +1,8 @@
+{
+  "name": "MatchLogic.EditModeTests",
+  "references": ["MatchLogic"],
+  "includePlatforms": ["Editor"],
+  "optionalUnityReferences": ["TestAssemblies"],
+  "autoReferenced": false,
+  "noEngineReferences": true
+}
