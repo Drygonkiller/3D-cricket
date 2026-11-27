@@ -27,7 +27,6 @@ jobs:
         with:
           unityVersion: 6000.3.10f1
           testMode: editmode
-          coverageEnabled: false
           artifactsPath: TestResults
           githubToken: ${{ github.token }}
           checkName: Unity EditMode test results
