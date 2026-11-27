@@ -1,0 +1,92 @@
+name: Generate stadium
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - Tools/Blender/build_ground.py
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stadium-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stadium:
+    if: github.event_name != 'push' || github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BLENDER_VERSION: 4.5.17
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Blender from the official tarball
+        shell: bash
+        run: |
+          archive="blender-${BLENDER_VERSION}-linux-x64.tar.xz"
+          checksums="blender-${BLENDER_VERSION}.sha256"
+          url="https://download.blender.org/release/Blender4.5"
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 --output "$archive" "$url/$archive"
+          curl --fail --silent --show-error --location --retry 3 --output "$checksums" "$url/$checksums"
+          awk -v archive="$archive" '$2 == archive || $2 == "*" archive { print }' "$checksums" | sha256sum --check -
+          tar --extract --xz --file "$archive"
+          echo "$RUNNER_TEMP/blender-${BLENDER_VERSION}-linux-x64" >> "$GITHUB_PATH"
+
+      - name: Generate and validate stadium assets
+        id: generate
+        shell: bash
+        run: |
+          outputs=(
+            Assets/Ground/RealGround.fbx
+            Assets/Ground/Outfield2048.png
+            Assets/Ground/Pitch1024x256.png
+            Assets/Ground/AdvertisingAtlas.png
+            Assets/Ground/CrowdAtlas.png
+            Tools/Blender/Source/RealGround.blend
+            Tools/Blender/Source/ground-budget.json
+          )
+          # Clear previous outputs so this run must generate each required file.
+          rm -f -- "${outputs[@]}"
+          blender --version
+          blender -b --factory-startup --python-exit-code 1 --python Tools/Blender/build_ground.py
+          for output in "${outputs[@]}"; do
+            if [[ ! -s "$output" ]]; then
+              echo "Missing or empty stadium output: $output" >&2
+              exit 1
+            fi
+          done
+          jq -e '(.total | type == "number" and . <= 60000) and (.triangles.Backdrop | type == "number" and . < 2000)' \
+            Tools/Blender/Source/ground-budget.json > /dev/null
+
+      - name: Upload stadium artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: stadium
+          retention-days: 30
+          if-no-files-found: error
+          path: |
+            Assets/Ground/
+            Tools/Blender/Source/RealGround.blend
+            Tools/Blender/Source/ground-budget.json
+
+      - name: Commit and push generated assets
+        shell: bash
+        run: |
+          git add -- Assets/Ground/ Tools/Blender/Source/RealGround.blend Tools/Blender/Source/ground-budget.json
+          if git diff --cached --quiet; then
+            echo 'Generated stadium assets already match this revision.'
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Generate stadium assets (CI)'
+          git push origin "HEAD:$GITHUB_REF"
+          echo "Generated-assets commit: $(git rev-parse HEAD)"
+
+      - name: Print ground triangle budget
+        if: ${{ !cancelled() && steps.generate.outcome == 'success' }}
+        run: cat Tools/Blender/Source/ground-budget.json
