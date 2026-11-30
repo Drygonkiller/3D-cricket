@@ -1,5 +1,36 @@
 # Real Ground Cricket 3D — Device Test Report
 
+## November 30, 2026 (JST) — Device test retry
+
+- **Source and starting commit:** `86220d800c022c42da1a815cfd0a3da6bdaf8db3` on `main`.
+- **Status:** Blocked before EditMode could produce results. Device installation also remains blocked.
+- **Unity:** `6000.3.10f1` (`e35f0c77bd8e`) started in batch mode. Android Build Support, SDK Platform-Tools, NDK, and OpenJDK were present.
+- **Stadium FBX:** Present. The 250,028-byte local file matches the GitHub blob `ccac8cce9fabc974a42f44899bd5290de8b36aec`. The workspace is a source snapshot without Git metadata. `git pull --ff-only origin main` exited 128, so the remote branch and file were checked through GitHub.
+
+| Check | Result |
+| --- | --- |
+| ADB server | Unity's bundled `adb.exe` (ADB 1.0.41, Platform-Tools `36.0.0-13206524`) started successfully after `kill-server` and `start-server`. The prior socketpair error did not recur with this executable. |
+| USB authorization | `adb devices` and `adb devices -l` each exited 0 and printed only `List of devices attached`. This persisted after the phone owner confirmed connection and USB debugging permission. Windows listed the Samsung Android ADB Interface with status Started. ADB's USB trace recorded `AdbCreateInterfaceByName failed: Access is denied. (5)`. Firewall and Defender status could not be verified with this session's access. |
+| Phone model and Android version | Unverified. ADB did not expose an authorized device to query. |
+| EditMode | The editor logged licence initialization and IPC connection failures during startup. The batch session was stopped after about five minutes of retries. No `EditModeResults.xml` was produced. The pass and fail counts and failing test names are unavailable. |
+| Profile APK build | Skipped because EditMode results were unavailable. No `RGC_GEOMETRY` or `RGC_APK` records were produced. |
+| Update install, launch and crashes | No install or launch took place. Crash status and a launch screenshot are unavailable. |
+| `RGC_DEVICE` | Unavailable. No phone chase was run. |
+
+The editor log included:
+
+```text
+[Licensing::IpcConnector] Connection to channel LicenseClient-Skyf3 refused
+[Licensing::Module] Error: Licensing initialization failed after 74.95s
+[Licensing::Module] Error: The connection with the Unity Licensing Client has been lost. Attempting to reconnect.
+[Licensing::Module] Error: 'com.unity.editor.headless' was not found.
+```
+
+### Praveen's playing verdict:
+
+
+## Previous blocked run
+
 - **Date:** November 30, 2026 (JST)
 - **Source commit:** `7e8919415ee4a5411611234ad77d0309c961e0fc`
 - **Status:** Blocked before an APK could be built or tested on a device.
