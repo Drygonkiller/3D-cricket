@@ -1,0 +1,171 @@
+$ErrorActionPreference = 'Stop'
+$project = Split-Path -Parent $PSScriptRoot
+$unity = 'C:\Program Files\Unity\Hub\Editor\6000.3.10f1\Editor\Unity.exe'
+$adb = Join-Path (Split-Path -Parent $unity) 'Data\PlaybackEngines\AndroidPlayer\SDK\platform-tools\adb.exe'
+$runDir = Join-Path $PSScriptRoot ('desktop-device-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$package = 'com.drygonkiller.realgroundcricket3d'
+
+function Invoke-UnityBatch {
+    param(
+        [string]$Stage,
+        [string[]]$Arguments,
+        [string]$LogPath,
+        [TimeSpan]$Timeout
+    )
+
+    $crashPattern = '^[ \t]*(?:Crash!!!|A crash has been intercepted by the crash handler\b|========== OUTPUTTING STACK TRACE)'
+    $elapsed = [Diagnostics.Stopwatch]::StartNew()
+    $progressAt = 30
+    $process = Start-Process -FilePath $unity -ArgumentList $Arguments -WorkingDirectory $project -PassThru
+    Write-Host "$Stage started (Unity PID $($process.Id)). Log $LogPath"
+    try {
+        $crash = $null
+        $timedOut = $false
+        # Wait on the editor only. A crash handler or import child may outlive it.
+        while (-not $process.WaitForExit(2000)) {
+            if (Test-Path -LiteralPath $LogPath -PathType Leaf) {
+                $crash = Get-Content -LiteralPath $LogPath -Tail 300 -ErrorAction SilentlyContinue |
+                    Where-Object { $_ -match $crashPattern } | Select-Object -First 1
+                if ($crash) {
+                    Write-Warning "$Stage detected a Unity crash. Giving the crash reporter up to 25 seconds to write its dump."
+                    $null = $process.WaitForExit(25000)
+                    break
+                }
+            }
+            if ($elapsed.Elapsed -ge $Timeout) { $timedOut = $true; break }
+            if ($elapsed.Elapsed.TotalSeconds -ge $progressAt) {
+                Write-Host "$Stage still running ($([int]$elapsed.Elapsed.TotalSeconds)s). Log $LogPath"
+                $progressAt += 30
+            }
+        }
+
+        if ($process.HasExited) {
+            $hexExit = [Convert]::ToString([int]$process.ExitCode, 16).ToUpperInvariant().PadLeft(8, '0')
+            $exitMessage = "Unity exit code $($process.ExitCode) (0x$hexExit)"
+        } else {
+            $exitMessage = 'Unity had not exited when the wait ended'
+        }
+        if (Test-Path -LiteralPath $LogPath -PathType Leaf) {
+            $loggedCrash = Select-String -LiteralPath $LogPath -Pattern $crashPattern -ErrorAction SilentlyContinue |
+                Select-Object -First 1 -ExpandProperty Line
+            if ($loggedCrash) { $crash = $loggedCrash }
+        }
+        if ($crash -or $timedOut -or -not $process.HasExited -or $process.ExitCode -ne 0) {
+            if ($crash) {
+                Write-Host "Crash marker: $crash"
+                Select-String -LiteralPath $LogPath -Pattern 'Start importing .* \(FBXImporter\)|Failed to get socket connection|UnwrapImpl::GenerateSecondaryUVSetInternal|GenerateSecondaryUVSetImportMesh' -ErrorAction SilentlyContinue |
+                    Select-Object -Last 6 -ExpandProperty Line | Write-Host
+                throw "$Stage stopped after a Unity crash ($exitMessage). See $LogPath"
+            }
+            if ($timedOut) { throw "$Stage timed out after $($Timeout.TotalMinutes) minutes ($exitMessage). See $LogPath" }
+            throw "$Stage failed ($exitMessage). See $LogPath"
+        }
+        Write-Host "$Stage finished ($exitMessage)."
+    } finally {
+        if (-not $process.HasExited) {
+            try { $process.Kill() } catch {
+                if (-not $process.HasExited) { Write-Warning "Could not stop the Unity editor process $($process.Id)." }
+            }
+        }
+        $process.Dispose()
+    }
+}
+
+if (-not (Test-Path -LiteralPath $unity -PathType Leaf)) { throw "Unity 6000.3.10f1 is missing at $unity" }
+if ((Get-Item -LiteralPath $unity).VersionInfo.ProductVersion -notlike '6000.3.10f1*') { throw 'The editor version does not match 6000.3.10f1.' }
+if (-not (Test-Path -LiteralPath (Join-Path $project 'Assets\Ground\RealGround.fbx') -PathType Leaf)) { throw 'RealGround.fbx is missing.' }
+if (Get-Process Unity -ErrorAction SilentlyContinue) { throw 'Close the Unity Editor, then run this script again.' }
+
+New-Item -ItemType Directory -Path $runDir | Out-Null
+Write-Host "Results folder $runDir"
+
+$testXml = Join-Path $runDir 'EditModeResults.xml'
+$testLog = Join-Path $runDir 'editmode.log'
+$unityArgs = @(
+    '-batchmode', '-nographics', '-projectPath', ('"' + $project + '"'),
+    '-runTests', '-testPlatform', 'EditMode', '-testResults', ('"' + $testXml + '"'),
+    '-logFile', ('"' + $testLog + '"')
+)
+$testError = $null
+try {
+    Invoke-UnityBatch -Stage 'EditMode' -Arguments $unityArgs -LogPath $testLog -Timeout ([TimeSpan]::FromMinutes(30))
+} catch {
+    $testError = $_
+}
+if (-not (Test-Path -LiteralPath $testXml -PathType Leaf)) {
+    if ($testError) { throw $testError }
+    throw "EditMode produced no XML. See $testLog"
+}
+[xml]$xml = Get-Content -LiteralPath $testXml -Raw
+$result = $xml.SelectSingleNode('/test-run')
+if (-not $result) { throw "No test-run node in $testXml" }
+Write-Host "EditMode total=$($result.GetAttribute('total')) passed=$($result.GetAttribute('passed')) failed=$($result.GetAttribute('failed'))"
+foreach ($failure in $result.SelectNodes(".//test-case[@result='Failed']")) {
+    Write-Host "$($failure.GetAttribute('fullname')) $($failure.failure.message)"
+}
+if ($testError) { throw $testError }
+if ($result.GetAttribute('result') -ne 'Passed' -or [int]$result.GetAttribute('passed') -lt 1) {
+    throw "EditMode did not pass. See $testLog"
+}
+
+$buildLog = Join-Path $runDir 'android-build.log'
+$apk = Join-Path $project 'Builds\RealGroundCricket3D-profile.apk'
+$buildArgs = @(
+    '-batchmode', '-quit', '-buildTarget', 'Android', '-projectPath', ('"' + $project + '"'),
+    # Avoid concurrent native mesh unwrap jobs while the stadium FBX imports.
+    '-job-worker-count', '1',
+    '-executeMethod', 'RealGroundCricket.Editor.AndroidBuild.Build', '-profileDevice',
+    '-logFile', ('"' + $buildLog + '"')
+)
+Invoke-UnityBatch -Stage 'Android build' -Arguments $buildArgs -LogPath $buildLog -Timeout ([TimeSpan]::FromMinutes(60))
+if (-not (Test-Path -LiteralPath $buildLog -PathType Leaf)) { throw "Android build produced no log at $buildLog" }
+$geometry = Select-String -LiteralPath $buildLog -Pattern '^RGC_GEOMETRY\s+stadium_imported_triangles=\d+' | Select-Object -Last 1 -ExpandProperty Line
+$apkRecord = Select-String -LiteralPath $buildLog -Pattern '^RGC_APK\s+file=.*\s+bytes=(\d+)\s*$' | Select-Object -Last 1
+if (-not $geometry -or -not $apkRecord) { throw "Expected build records are missing. See $buildLog" }
+$apkFile = Get-Item -LiteralPath $apk
+if ($apkFile.Length -ne [long]$apkRecord.Matches[0].Groups[1].Value) { throw 'APK size differs from the build record.' }
+Write-Host $geometry
+Write-Host $apkRecord.Line
+Write-Host "Profile APK $apk"
+
+$adbPathList = @(& $adb devices -l)
+if ($LASTEXITCODE -ne 0) { throw 'ADB could not list devices.' }
+$devices = @($adbPathList | Where-Object { $_ -match '^\S+\s+device(\s|$)' })
+if ($devices.Count -ne 1) { throw "APK is ready. Connect exactly one authorized Android phone to install it." }
+$serial = ($devices[0] -split '\s+')[0]
+$adbTarget = @('-s', $serial)
+$phoneModel = & $adb @adbTarget shell getprop ro.product.model
+$androidVersion = & $adb @adbTarget shell getprop ro.build.version.release
+Write-Host "Phone $phoneModel, Android $androidVersion"
+
+$install = @(& $adb @adbTarget install -r $apk)
+$install | Write-Host
+if ($LASTEXITCODE -ne 0 -or -not ($install -match '^Success\s*$')) { throw 'Update install failed. App data has been preserved.' }
+
+$activity = & $adb @adbTarget shell cmd package resolve-activity --brief $package |
+    ForEach-Object { $_.Trim() } | Where-Object { $_ -like "$package/*" } | Select-Object -Last 1
+if (-not $activity) { throw 'Could not resolve the cricket launcher activity.' }
+$launchTime = (& $adb @adbTarget shell 'date "+%m-%d %H:%M:%S.000"').Trim()
+if ($LASTEXITCODE -ne 0 -or $launchTime -notmatch '^\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}$') { throw 'Could not read the phone clock for launch log filtering.' }
+$start = @(& $adb @adbTarget shell am start -W -n $activity)
+$start | Write-Host
+if ($LASTEXITCODE -ne 0 -or -not ($start -match '^\s*Status:\s*ok\s*$')) { throw 'The cricket activity failed to launch.' }
+Start-Sleep -Seconds 5
+
+$logcat = Join-Path $runDir 'device-launch-logcat.txt'
+& $adb @adbTarget logcat -d -v threadtime -T $launchTime -s Unity AndroidRuntime | Set-Content -LiteralPath $logcat
+$adbLogExit = $LASTEXITCODE
+$gamePid = & $adb @adbTarget shell pidof $package
+if ($adbLogExit -ne 0 -or -not $gamePid) { throw "The game process or launch log could not be confirmed. See $logcat" }
+
+$shotPath = Join-Path $project 'device-launch.png'
+$shot = Start-Process -FilePath $adb -ArgumentList @('-s', $serial, 'exec-out', 'screencap', '-p') -RedirectStandardOutput $shotPath -Wait -PassThru
+$png = [IO.File]::ReadAllBytes($shotPath)
+if ($shot.ExitCode -ne 0 -or $png.Length -lt 8 -or [BitConverter]::ToString($png, 0, 8) -ne '89-50-4E-47-0D-0A-1A-0A') { throw 'The launch screenshot failed.' }
+Write-Host "Screenshot $shotPath"
+$pidPattern = (($gamePid -split '\s+' | Where-Object { $_ -match '^\d+$' }) -join '|')
+if (-not $pidPattern) { throw "Unable to identify the game process. See $logcat" }
+$crashes = Get-Content -LiteralPath $logcat | Where-Object { $_ -match "\s(?:$pidPattern)\s+\d+\s+[EF]\s+AndroidRuntime\s*:\s*(?:FATAL EXCEPTION|Process:)" -or $_ -match "AndroidRuntime\s*:\s*Process:\s*com\.drygonkiller\.realgroundcricket3d(?:,|\s|$)" }
+if ($crashes) { $crashes | Write-Host; throw "Logcat contains a crash record for the app. See $logcat" }
+Write-Host "Launch verified at the five-second check. Crash review log $logcat"
+Write-Host 'Game is on your phone. Play one full 5-over chase, touch only, then tell me DONE.'

@@ -1,5 +1,33 @@
 # Real Ground Cricket 3D — Device Test Report
 
+## November 30, 2026 (JST) — Desktop EditMode passed, stadium import crashed
+
+| Check | Observed result |
+| --- | --- |
+| Starting commit | `46269934ddab6e25f553571d9b07a62802a5508d` on `main`. |
+| Desktop run | `Logs/desktop-device-20261130-225249`, with Unity `6000.3.10f1` in the owner's administrator PowerShell session. |
+| EditMode | 18 total, 18 passed, 0 failed, 0 skipped. Verified from `EditModeResults.xml`. |
+| Android profile build | Unity crashed at 22:57 JST while reimporting `Assets/Ground/RealGround.fbx` (GUID `aa620c35681715e48a32e80772e95d84`). The log contains no `RGC_GEOMETRY` or `RGC_APK` record. |
+| Phone and Android version | Samsung `SM-A253C`, Android 16, verified in the preceding ADB run. The desktop build stopped before install. |
+| Install, launch and gameplay | No install, launch screenshot, crash check on the phone, or `RGC_DEVICE` record for this run. |
+
+### Crash diagnosis
+
+The first import of `RealGround.fbx` completed at line 1798 of `android-build.log`. Its second import began at line 1839 and never produced an artifact. After several `UnwrapCL.exe` connections, line 1854 reports `Failed to get socket connection` from the UV unwrapper. Unity logged `Crash!!!` on the next line. The stack includes `UnwrapImpl::GenerateSecondaryUVSetInternal` and `GenerateSecondaryUVSetImportMesh`, under `GenerateMeshDataJob`.
+
+The crash folder `Crash_2026-11-30_135755346` contains an identical copy of the build log. Its `crash.dmp` records a `0xC0000005` read at address zero, at the instruction address reported for `GenerateSecondaryUVSetInternal`. The evidence identifies the FBX and the unwrapper connection failure. The log and dump do not name the affected child mesh or establish degenerate geometry as the cause.
+
+The local FBX importer has `generateSecondaryUV: 1`. The stadium scene generator explicitly enables it, marks the stadium meshes for baked GI except for the crowd and big screen, and calls `Lightmapping.Bake()`. The FBX, importer settings and bake remain in place.
+
+### Desktop retry
+
+The [retry script](Logs/Retry-DeviceTest.ps1) starts the Android build with `-job-worker-count 1` to reduce concurrent native unwrap work. This is a build-time workaround and still needs verification in desktop Unity. The script now monitors the editor process directly, checks the log for crash markers and reports the editor exit code. It gives the crash handler up to 25 seconds before stopping a still-running editor and reports progress or a timeout if a run stalls. The repository tracks the script and ignores the generated logs.
+
+PowerShell syntax and five mocked process cases passed, including crash detection against the captured build log. Unity and ADB were not run for this fix.
+
+### Praveen's playing verdict:
+
+
 ## November 30, 2026 (JST) — Phone authorized, EditMode blocked
 
 - **Starting commit:** `35d44148f1b3217ff2c20386fc168784b9b5577f` on `main`.
