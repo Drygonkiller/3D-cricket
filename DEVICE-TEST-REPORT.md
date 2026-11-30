@@ -1,5 +1,24 @@
 # Real Ground Cricket 3D — Device Test Report
 
+## November 30, 2026 (JST) — Phone authorized, EditMode blocked
+
+- **Starting commit:** `35d44148f1b3217ff2c20386fc168784b9b5577f` on `main`.
+- **Unity:** `6000.3.10f1` (`e35f0c77bd8e`) with the Android modules previously verified.
+- **Stadium FBX:** Present. The local Git blob hash is `ccac8cce9fabc974a42f44899bd5290de8b36aec`. The local folder is a source snapshot without Git metadata.
+
+| Check | Result |
+| --- | --- |
+| ADB and phone | Unity's bundled ADB listed one authorized device with status `device`. `getprop` returned Samsung `SM-A253C`, Android `16`. The device first appeared on the recheck following the ADB restart. The specific change that restored USB access is unverified. |
+| EditMode | Unity's licensing client timed out during startup. I stopped the batch session after the headless licence error recurred. No test-results XML was produced, so pass and fail counts and failing test names are unavailable. |
+| Profile APK and geometry | Build skipped because EditMode had no results. No `RGC_GEOMETRY`, `RGC_APK`, or APK bytes are available. |
+| Install, launch, and crash check | The app package was absent on the phone at the time of the check. No install or launch took place. Screenshot and crash status are unavailable. |
+| `RGC_DEVICE` | Unavailable. No chase was run. |
+
+The local editor reported `Licensing initialization failed after 74.83s` and `'com.unity.editor.headless' was not found.` The latest [GitHub EditMode run](https://github.com/Drygonkiller/3D-cricket/actions/runs/46429128884) also stopped at licence activation with `Cannot load ULF license: Data at the root level is invalid. Line 1, position 1.`
+
+### Praveen's playing verdict:
+
+
 ## November 30, 2026 (JST) — Device test retry
 
 - **Source and starting commit:** `86220d800c022c42da1a815cfd0a3da6bdaf8db3` on `main`.
