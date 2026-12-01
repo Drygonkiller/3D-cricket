@@ -59,6 +59,7 @@ namespace RealGroundCricket.MatchLogic
 
     public enum Line { Off, Middle, Leg }
     public enum Length { Yorker, Full, Good, Short }
+    public enum DeliveryType { Pace, Inswing, Outswing, LegSpin, OffSpin, Slower, Yorker }
 
     public readonly struct Delivery
     {
@@ -66,16 +67,20 @@ namespace RealGroundCricket.MatchLogic
         public readonly Line Line;
         public readonly Length Length;
         public readonly float Kph, AtBatX, BounceZ, Swing, Spin;
+        public readonly DeliveryType Type;
+        public readonly float? LandingX;
         public readonly bool NoBall;
 
         public Delivery(uint seed, Line line, Length length, float kph, float atBatX,
-            float bounceZ, float swing = 0, float spin = 0, bool noBall = false)
+            float bounceZ, float swing = 0, float spin = 0, bool noBall = false,
+            DeliveryType type = DeliveryType.Pace, float? landingX = null)
         {
             Seed = seed; Line = line; Length = length; Kph = kph; AtBatX = atBatX;
             BounceZ = bounceZ; Swing = swing; Spin = spin; NoBall = noBall;
+            Type = type; LandingX = landingX;
         }
 
-        public static Delivery FromSeed(uint seed)
+        public static Delivery FromSeed(uint seed, bool allowSpin = false)
         {
             var rng = new SeededRandom(seed);
             float lineRoll = rng.Unit();
@@ -87,12 +92,20 @@ namespace RealGroundCricket.MatchLogic
             float[] lines = { -.34f, 0f, .27f };
             float x = lines[(int)line] + rng.Between(-.17f, .17f);
             if (rng.Unit() < .07f) x = (line == Line.Leg ? 1 : -1) * rng.Between(.91f, 1.18f);
-            return new Delivery(seed, line, length, rng.Between(115, 145), x,
-                bounce[(int)length] + rng.Between(-.23f, .23f), rng.Between(-4.2f, 4.2f),
-                noBall: rng.Unit() < .024f);
+            float pace = rng.Between(115, 145);
+            float landing = bounce[(int)length] + rng.Between(-.23f, .23f);
+            float swing = rng.Between(-4.2f, 4.2f);
+            bool noBall = rng.Unit() < .024f;
+            if (allowSpin && rng.Unit() < .42f)
+            {
+                var type = rng.Unit() < .5f ? DeliveryType.LegSpin : DeliveryType.OffSpin;
+                float turn = rng.Between(1.2f, 2.4f) * (type == DeliveryType.LegSpin ? -1 : 1);
+                return new Delivery(seed, line, length, rng.Between(70, 95), x, landing, spin: turn, noBall: noBall, type: type);
+            }
+            return new Delivery(seed, line, length, pace, x, landing, swing, noBall: noBall);
         }
 
-        public bool SamePlan(Delivery other) => Line == other.Line && Length == other.Length &&
+        public bool SamePlan(Delivery other) => Type == other.Type && Line == other.Line && Length == other.Length &&
             MathF.Round(Kph) == MathF.Round(other.Kph) && MathF.Round(Swing * 4) == MathF.Round(other.Swing * 4);
     }
 
@@ -152,7 +165,9 @@ namespace RealGroundCricket.MatchLogic
         public static PitchFlight Bowl(Delivery delivery)
         {
             float speed = delivery.Kph / 3.6f;
-            float lateral = (delivery.AtBatX - Release.X) * speed / (Ground.Bat - Release.Z);
+            float lateral = delivery.LandingX.HasValue
+                ? (delivery.LandingX.Value - Release.X) * speed / (delivery.BounceZ - Release.Z)
+                : (delivery.AtBatX - Release.X) * speed / (Ground.Bat - Release.Z);
             float vertical = -4;
             // Calibrate the release angle against the simulated landing point, including drag.
             for (int correction = 0; correction < 3; correction++)
@@ -170,6 +185,17 @@ namespace RealGroundCricket.MatchLogic
 
                 if (correction == 2) break;
                 Ball atBat = ReleaseBall(speed, lateral, vertical);
+                if (delivery.LandingX.HasValue)
+                {
+                    int step = 0;
+                    while (step < 255 && atBat.Bounces == 0)
+                    {
+                        atBat = Advance(atBat, delivery.Swing, delivery.Spin);
+                        step++;
+                    }
+                    lateral += (delivery.LandingX.Value - atBat.Position.X) / MathF.Max(.1f, step * Step) * 1.1f;
+                    continue;
+                }
                 for (int step = 0; step < 255 && atBat.Position.Z < Ground.Bat; step++)
                     atBat = Advance(atBat, delivery.Swing, delivery.Spin);
                 lateral += (delivery.AtBatX - atBat.Position.X) * 1.8f;
@@ -177,7 +203,7 @@ namespace RealGroundCricket.MatchLogic
 
             var samples = new List<Ball>(170) { ReleaseBall(speed, lateral, vertical) };
             int contactIndex = 0;
-            while (samples.Count < 350 && samples[samples.Count - 1].Position.Z < 12.8f)
+            while (samples.Count < 550 && samples[samples.Count - 1].Position.Z < 12.8f)
             {
                 var ball = Advance(samples[samples.Count - 1], delivery.Swing, delivery.Spin);
                 samples.Add(ball);

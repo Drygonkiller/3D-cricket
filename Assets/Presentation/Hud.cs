@@ -17,7 +17,7 @@ namespace RealGroundCricket.Presentation
         private static readonly Color Mint = new Color(.43f,.94f,.71f);
         private static readonly Color Amber = new Color(1,.76f,.39f);
         private static readonly Color Dull = new Color(.61f,.73f,.74f);
-        private static readonly string[] Metro = { "N. Vale", "E. Shaw", "J. Marlow", "A. Suri", "L. Finch", "R. Dune", "K. North", "M. Wood", "D. Carr", "T. Hale", "P. Wells" };
+        private static readonly string[] Metro = { "N. Vale", "E. Shaw", "J. Marlow", "A. Suri", "L. Finch", "F. Lorne", "K. North", "M. Wood", "D. Carr", "T. Hale", "P. Wells" };
         private static readonly string[] Coastal = { "D. Reed", "V. Lake", "S. Stone", "C. Hart", "T. Marsh", "G. West", "P. Brook", "I. Farrow", "W. Birch", "F. Wren", "B. Cove" };
         private static readonly (int Size, FontStyle Weight) large = (37, FontStyle.Bold), headline = (24, FontStyle.Bold),
             body = (18, FontStyle.Normal), small = (14, FontStyle.Bold);
@@ -51,11 +51,16 @@ namespace RealGroundCricket.Presentation
                 hudDirty = false;
                 usedLabels = usedFills = usedButtons = 0;
                 timingCursor = null;
+                aimMarker = null;
+                if (paceSlider) paceSlider.gameObject.SetActive(false);
                 float w = safe.width / ratio, h = safe.height / ratio;
                 switch (phase)
                 {
                     case Phase.Toss: ShowToss(w,h); break;
+                    case Phase.TossChoice: ShowTossChoice(w,h); break;
                     case Phase.Summary: ShowSummary(w,h); break;
+                    case Phase.OverSelect: ShowOverSelection(w,h); break;
+                    case Phase.Aim: ShowAim(w,h); break;
                     case Phase.Result: ShowResult(w,h); break;
                     default: ShowScore(w,h); break;
                 }
@@ -66,11 +71,14 @@ namespace RealGroundCricket.Presentation
 
             if (timingCursor)
             {
-                float offset = (timer * PitchRate - flight.ContactSeconds) * 1000;
+                float progress = phase == Phase.RunUp
+                    ? Mathf.Clamp01(timer / (RunUp + ReleaseTail))
+                    : Mathf.Clamp01(((timer * PitchRate - flight.ContactSeconds) * 1000 + Normal.ContactMs) / (2 * Normal.ContactMs));
                 var position = timingCursor.anchoredPosition;
-                position.x = timingStart + TimingWidth * Mathf.Clamp01((offset + Normal.ContactMs) / (2 * Normal.ContactMs)) - 2;
+                position.x = timingStart + TimingWidth * progress - 2;
                 timingCursor.anchoredPosition = position;
             }
+            if (aimMarker) MoveAimMarker();
         }
 
         private void CreateHud()
@@ -92,26 +100,42 @@ namespace RealGroundCricket.Presentation
         private void ShowToss(float w,float h)
         {
             float y = (h-386) * .5f;
-            Panel(new Rect(24,y,502,386));
+            Panel(new Rect(24,y,502,405));
             Text(46,y+26,440,24,"METRO XI   /   COASTAL XI",small,Mint);
             Text(46,y+56,452,57,"Real Ground Cricket 3D",large,Ice);
-            Text(46,y+115,420,35,"5-over chase",headline,Ice);
-            Text(46,y+155,435,32,"Call the toss to start the match.",body,Dull);
-            AddButton(new Rect(46,y+205,204,52),"Heads",() => StartMatch(false));
-            AddButton(new Rect(265,y+205,204,52),"Tails",() => StartMatch(false,false));
-            Fill(new Rect(46,y+278,422,1),Line);
-            AddButton(new Rect(46,y+304,146,47),"Nets",() => StartMatch(true));
-            Text(206,y+309,285,40,"Practise swipe batting",body,Dull);
+            AddButton(new Rect(46,y+119,204,43),chosenOvers == 5 ? "T5 selected" : "T5",() => ChooseOvers(5));
+            AddButton(new Rect(265,y+119,204,43),chosenOvers == 10 ? "T10 selected" : "T10",() => ChooseOvers(10));
+            Text(46,y+175,435,32,"Call the toss to start the match.",body,Dull);
+            AddButton(new Rect(46,y+219,204,52),"Heads",() => StartMatch(false));
+            AddButton(new Rect(265,y+219,204,52),"Tails",() => StartMatch(false,false));
+            Fill(new Rect(46,y+293,422,1),Line);
+            AddButton(new Rect(46,y+320,146,47),"Nets",() => StartMatch(true));
+            Text(206,y+325,285,40,"Practise swipe batting",body,Dull);
+        }
+
+        private void ChooseOvers(int overs) { chosenOvers = overs; hudDirty = true; }
+
+        private void ShowTossChoice(float w,float h)
+        {
+            float x = (w-474)*.5f, y = (h-216)*.5f;
+            Panel(new Rect(x,y,474,216));
+            Text(x+22,y+26,430,50,toss,headline,Mint);
+            Text(x+22,y+82,430,29,$"Choose who bats first in this T{chosenOvers}.",body,Ice);
+            AddButton(new Rect(x+22,y+137,205,54),"Bat first",() => BeginFullMatch(true));
+            AddButton(new Rect(x+246,y+137,205,54),"Bowl first",() => BeginFullMatch(false));
         }
 
         private void ShowSummary(float w,float h)
         {
             float x = (w-600)*.5f, y = (h-337)*.5f;
             Panel(new Rect(x,y,600,337));
-            Text(x+25,y+23,550,26,toss,body,Dull);
-            Text(x+25,y+62,550,49,$"Coastal XI   {match.Opposition.Runs}/{match.Opposition.Wickets}   ({match.Opposition.Overs})",headline,Ice);
-            Text(x+25,y+118,550,46,$"Target  {match.Player.Target}",large,Mint);
-            var records = match.Opposition.Records;
+            bool interval = match.BetweenInnings;
+            var innings = match.Active;
+            string team = match.IsBowling ? "Coastal XI" : "Metro XI";
+            Text(x+25,y+23,550,26,interval ? "INNINGS BREAK" : toss,body,Dull);
+            Text(x+25,y+62,550,49,interval ? $"{team}   {innings.Runs}/{innings.Wickets}   ({innings.Overs})" : $"{team} bats first",headline,Ice);
+            Text(x+25,y+118,550,46,interval ? $"Target  {match.ChaseTarget}" : $"T{match.Overs} match",large,Mint);
+            var records = innings.Records;
             int shown = Mathf.Min(records.Count, 12);
             for (int i = 0; i < shown; i++)
             {
@@ -120,21 +144,25 @@ namespace RealGroundCricket.Presentation
                 Fill(new Rect(start,y+181,40,30),Line);
                 Text(start+6,y+181,34,30,BallLabel(ball),small,Ice);
             }
-            AddButton(new Rect(x+25,y+250,219,55),"Start the chase",NextBall);
+            AddButton(new Rect(x+25,y+250,219,55),interval ? "Start second innings" : "Start first innings",BeginInnings);
+            if (!interval) AddButton(new Rect(x+265,y+250,180,55),"Back to toss",() => Stage(Phase.Toss));
         }
 
         private void ShowScore(float w,float h)
         {
-            var innings = match.Player;
+            var innings = match.Active;
+            bool bowling = match.IsBowling;
+            var names = bowling ? Coastal : Metro;
             const float x = 18;
             float y = h - (innings.Nets ? 137 : 157);
             Panel(new Rect(x,y,438,innings.Nets ? 119 : 139));
-            Text(x+15,y+8,226,22,innings.Nets ? "NETS    /    METRO XI" : "METRO XI   /   CHASE",small,Mint);
+            Text(x+15,y+8,360,22,innings.Nets ? "NETS    /    METRO XI" : bowling ? "COASTAL XI   /   BOWLING" : "METRO XI   /   BATTING",small,Mint);
             Text(x+15,y+30,160,54,$"{innings.Runs}/{innings.Wickets}",large,Ice);
             Text(x+179,y+44,128,35,$"{innings.Overs} OV",headline,Ice);
             if (speed > 0) Text(x+303,y+45,125,35,$"{speed:F0} kph",headline,Amber);
-            Text(x+15,y+83,412,21,$"{Metro[innings.Striker]}* {innings.BattingRuns[innings.Striker]}     {Metro[innings.NonStriker]} {innings.BattingRuns[innings.NonStriker]}",body,Dull);
-            if (!innings.Nets) Text(x+15,y+107,410,22,$"Target {innings.Target}     Need {innings.Needed} from {innings.BallsLeft}",body,Ice);
+            Text(x+15,y+83,412,21,$"{names[innings.Striker]}* {innings.BattingRuns[innings.Striker]}     {names[innings.NonStriker]} {innings.BattingRuns[innings.NonStriker]}",body,Dull);
+            if (!innings.Nets) Text(x+15,y+107,410,22,innings.Target == 0 ? $"First innings   /   {innings.BallsLeft} balls left" :
+                $"Target {innings.Target}     Need {innings.Needed} from {innings.BallsLeft}",body,Ice);
             if (innings.Nets)
             {
                 Panel(new Rect(w-448,18,430,78));
@@ -142,7 +170,10 @@ namespace RealGroundCricket.Presentation
                 Text(w-432,51,280,25,"Angle aims   /   Speed adds power",small,Dull);
                 AddButton(new Rect(w-131,52,94,32),"Exit",() => Stage(Phase.Toss));
             }
-            if (phase == Phase.Pitch) TimingMeter(w,h);
+            if (phase == Phase.Pitch && !bowling) TimingMeter(w,h);
+            if (phase == Phase.RunUp && bowling) ShowReleaseMeter(w,h);
+            if (phase == Phase.Pitch && bowling)
+                Text(w-268,h-57,246,35,patternRead ? "BATTER READ THE PATTERN" : ReleaseLabel(PlayerBowling.Grade(releaseError.Value)),small,Amber);
             if (phase == Phase.Replay || phase == Phase.Signal)
             {
                 float cx = (w-316)*.5f;
@@ -177,17 +208,20 @@ namespace RealGroundCricket.Presentation
             int p = a.TopBatter(), o = b.TopBatter();
             string name = a.BattingRuns[p] >= b.BattingRuns[o] ? Metro[p] : Coastal[o];
             int runs = Mathf.Max(a.BattingRuns[p],b.BattingRuns[o]);
-            string result = a.Result == MatchResult.Win ? "Metro XI win" : a.Result == MatchResult.Tie ? "Match tied" : "Coastal XI win";
+            string result = match.Result == MatchResult.Win ? "Metro XI win" : match.Result == MatchResult.Tie ? "Match tied" : "Coastal XI win";
             Panel(new Rect(x,y,841,446));
             Text(x+23,y+15,790,49,result,large,Mint);
             Text(x+23,y+68,775,29,$"Metro XI  {a.Runs}/{a.Wickets} ({a.Overs})     Coastal XI  {b.Runs}/{b.Wickets} ({b.Overs})",headline,Ice);
             Text(x+23,y+108,775,28,$"Player of the match   {name}   /   {runs} runs",body,Amber);
-            ChartWheel(new Rect(x+23,y+153,362,216));
-            ChartOvers(new Rect(x+402,y+153,413,216));
+            var chart = chartOpposition ? b : a;
+            ChartWheel(new Rect(x+23,y+153,362,216),chart);
+            ChartOvers(new Rect(x+402,y+153,413,216),chart);
             AddButton(new Rect(x+23,y+387,199,43),"Back to toss",() => Stage(Phase.Toss));
+            AddButton(new Rect(x+238,y+387,285,43),chartOpposition ? "Charts / Coastal XI" : "Charts / Metro XI",
+                () => { chartOpposition = !chartOpposition; hudDirty = true; });
         }
 
-        private void ChartWheel(Rect rect)
+        private void ChartWheel(Rect rect,Innings innings)
         {
             Fill(rect,Line);
             Text(rect.x+12,rect.y+6,rect.width-24,26,"Wagon wheel",small,Ice);
@@ -198,7 +232,7 @@ namespace RealGroundCricket.Presentation
                 float a = i*Mathf.PI/12, b = (i+1)*Mathf.PI/12;
                 Segment(center+new Vector2(Mathf.Sin(a),Mathf.Cos(a))*radius,center+new Vector2(Mathf.Sin(b),Mathf.Cos(b))*radius,Dull,1);
             }
-            foreach (var rec in match.Player.Records)
+            foreach (var rec in innings.Records)
             {
                 if (rec.Score.BatRuns == 0) continue;
                 float angle = rec.Direction*Mathf.Deg2Rad;
@@ -208,20 +242,22 @@ namespace RealGroundCricket.Presentation
             Fill(new Rect(center.x-2,center.y-5,4,10),Ice);
         }
 
-        private void ChartOvers(Rect rect)
+        private void ChartOvers(Rect rect,Innings innings)
         {
             Fill(rect,Line);
             Text(rect.x+12,rect.y+6,rect.width-24,26,"Runs by over",small,Ice);
-            var overs = match.Player.OverRuns;
+            var overs = innings.OverRuns;
+            float spacing = (rect.width - 34) / overs.Count;
+            float barWidth = Mathf.Min(44,spacing - 10);
             int largest = 5;
             foreach (int runs in overs) largest = Mathf.Max(largest,runs);
             for (int i = 0; i < overs.Count; i++)
             {
-                float x = rect.x + 28 + i*75, baseY = rect.yMax-27;
+                float x = rect.x + 21 + i*spacing, baseY = rect.yMax-27;
                 float bar = overs[i]*128f/largest;
-                Fill(new Rect(x,baseY-bar,44,bar),Mint);
-                Text(x,baseY-bar-23,45,22,overs[i].ToString(),small,Ice);
-                Text(x+15,baseY+1,45,22,(i+1).ToString(),small,Dull);
+                Fill(new Rect(x,baseY-bar,barWidth,bar),Mint);
+                Text(x,baseY-bar-23,spacing,22,overs[i].ToString(),small,Ice);
+                Text(x,baseY+1,spacing,22,(i+1).ToString(),small,Dull);
             }
         }
 

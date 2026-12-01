@@ -1,5 +1,26 @@
 # Real Ground Cricket 3D — Device Test Report
 
+## December 1, 2026 (JST) — Milestone 2 source checks
+
+| Check | Result |
+| --- | --- |
+| Starting commit | `e801b6647af7ac1c0e6d0e8f4962cc86be1b785b` on `main`. |
+| Unity version | Project remains pinned to `6000.3.10f1`. Its bundled C# compiler and project assembly references were used for offline compilation. |
+| Standalone tests | 38 passed, 0 failed. Ran every case in both MatchLogic NUnit fixtures against the Unity-supplied NUnit assertions, outside the Editor. Coverage includes the previous 19 cases and 19 M2 cases. |
+| C# compilation | `MatchLogic`, `MatchLogic.EditModeTests`, `Assembly-CSharp` and `Assembly-CSharp-Editor` compiled against the 6000.3.10f1 project references. |
+| PowerShell | Script parsed. Mocked post-match capture saved both qualifying T5 records and the fresh latest record. It rejected a missing bowling-first toss win. |
+| Player asset | Blender 4.5.17 LTS generated and saved the source and exported the FBX. A Blender reimport found 17 named bones and three skinned pieces. Triangles from Blender: body 2,904, fielder or umpire 3,176 with cap, batter 4,488 with helmet, pads, gloves and bat. Player shadows remain enabled. |
+| Unity EditMode and M1.1 retest | Pending the owner's desktop run. The reported licence error was `No valid Unity Editor license found`, batch exit 198. Unity Editor and ADB were not run during these M2 checks. The prior physical run below predates the M1.1 changes. |
+| M2 APK and phone | Pending an Android profile build, install and launch on Samsung `SM-A253C` (Android 16). M2 APK size is unavailable. |
+| `RGC_DEVICE` | Pending two completed touch-only T5 matches with a toss win in both, one batting first and one bowling first. FPS, p99 frame time, peak triangles and draw calls are unavailable. |
+| HUD and Mixamo | The M1.1 ghost-text check is pending. The three optional Mixamo clips were absent locally, so their retargeting and the imported Unity avatar remain unverified on the device. The asset uses the ModelImporter avatar and procedural cricket poses. |
+
+The desktop script saves both qualifying performance lines in `m2-match-performance.txt`. Review the same run folder for the EditMode XML, `RGC_APK`, `RGC_PLAYER_GEOMETRY` and the launch screenshot. Record both toss choices, match results and the player's observations here after the device run.
+
+### Praveen's playing verdict:
+
+
+
 ## December 1, 2026 (JST) — M1.1 tuning and retest status
 
 - **Baseline report commit:** `fd9491b2d99c6f2813ded11e81cee47fcef6b1a5`. The successful on-device chase below used a development/profile APK.

@@ -1,8 +1,8 @@
 Real Ground Cricket 3D — offline 3D cricket game (in development)
 
-## Milestone 1
+## Milestone 2
 
-Metro XI chases Coastal XI in one five-over batting innings. Call the toss, review the opposition's score, then swipe to play. Nets repeats deliveries indefinitely for practice. The intended release platform is Android in landscape orientation.
+Play both innings as Metro XI against Coastal XI in a five- or ten-over match. Pick the length and call the toss. The winner chooses which side bats first. Switch the result charts between the two innings. Nets repeats batting deliveries indefinitely for practice. The intended release platform is Android in landscape orientation.
 
 | Swipe | Stroke |
 | --- | --- |
@@ -17,6 +17,18 @@ Metro XI chases Coastal XI in one five-over batting innings. Call the toss, revi
 
 A faster swipe produces more power. Release the swipe as the ball reaches the contact plane. In the timing meter, green is perfect and amber is good. Waiting through the window leaves the ball.
 
+### Bowling controls
+
+Pick one of five eligible bowlers and a field before the over. Each bowler can bowl one over in T5 and two in T10. Drag the marker along the pitch and select pace, in swing, out swing, leg spin, off spin, slower ball or yorker. Set the speed and start the run-up. Tap as the release cursor reaches green. Perfect releases keep full movement and aim within 0.3 m of the marker. A very late release or an untapped meter scores an overstep. The opposition can bowl spin in middle overs.
+
+The AI bats from this timing and shot table. Miss and mistime are separate timing probabilities. Attack is the chance of choosing an attacking swipe. After three similar balls in the current over, the AI multiplies its miss probability by 0.48 and its mistime probability by 0.61, and adds up to 27 percentage points to its attack probability.
+
+| Delivery difficulty | Miss | Mistime | Attack |
+| --- | ---: | ---: | ---: |
+| Threat | 21% | 33% | 18% |
+| Normal | 9% | 22% | 44% |
+| Loose | 3% | 10% | 82% |
+
 ## Build from a fresh clone
 
 1. Install Unity **6000.3.10f1 LTS** with **Android Build Support**, including its SDK, NDK and OpenJDK modules. Activate the editor in Unity Hub. Install Blender 4.5 LTS or a compatible release with the FBX exporter.
@@ -26,13 +38,13 @@ A faster swipe produces more power. Release the swipe as the ball reaches the co
    & $blender -b --factory-startup --python-exit-code 1 --python Tools/Blender/build_ground.py
    ```
 
-3. For the Mixamo bases, sign in with your Adobe account and download **Idle**, an in-place **Running** clip, and a **Celebration** clip. Choose **FBX for Unity** and **With Skin** so Unity can create the source humanoid avatar for each clip. Put them in `Assets/MixamoLocal/` as `Idle.fbx`, `Run.fbx`, and `Celebrate.fbx`. The rig uses authored procedural motion until all three clips are available. Keep downloaded originals local.
+3. The player FBX is committed. To regenerate it and its `.blend` source, run `& $blender -b --factory-startup --python-exit-code 1 --python Tools/Blender/build_player.py`. The build imports the player as a humanoid, logs `RGC_PLAYER_GEOMETRY`, and uses the existing kit palette. For the optional Mixamo bases, sign in with your Adobe account and download **Idle**, an in-place **Running** clip, and a **Celebration** clip as **FBX for Unity**, **With Skin**. Save them in `Assets/MixamoLocal/` as `Idle.fbx`, `Run.fbx`, and `Celebrate.fbx`. Keep the clips local. Procedural animation is available without them.
 4. Open the project in Unity. In **Cricket → Generate Stadium and Bake Lighting**, generate the Unity scene and bake its day lightmap. For an APK, select **Cricket → Build Android APK**, which also performs the scene generation and bake. Use the Android build profile. The debug-signed ARM64 APK is written to `Builds/RealGroundCricket3D.apk`.
 
    From PowerShell, set `$unity` to the Unity editor executable. Starting from the repository root, the batch build command is:
 
    ```powershell
-   & $unity -batchmode -quit -buildTarget Android -projectPath $PWD.Path `
+   & $unity -batchmode -quit -buildTarget Android -job-worker-count 1 -projectPath $PWD.Path `
      -executeMethod RealGroundCricket.Editor.AndroidBuild.Build -logFile android-build.log
    ```
 
@@ -47,10 +59,10 @@ In Unity, run **Window → General → Test Runner → EditMode → Run All**. F
   -testPlatform EditMode -testResults EditModeResults.xml -logFile editmode.log
 ```
 
-`Assets/MatchLogic` is a standalone C# assembly. Match scoring, the ball integrator, fielding resolution and opposition simulation are independent of Unity. Each ball's CSV record stores the delivery seed, swipe vector, swipe duration, timing offset, free-hit state and runs needed. To reproduce a ball, regenerate `Delivery.FromSeed(seed)`, calculate `BallPhysics.Bowl(delivery)`, and pass that flight, the recorded swipe and match context to `Batting.Resolve`.
+`Assets/MatchLogic` is a standalone C# assembly. The delivery CSV keeps batting input, seed, free-hit state, target context, field and the delivery parameters. To reproduce an AI delivery, use `Delivery.FromSeed` with the recorded seed and middle-over spin selection. For player bowling, use `PlayerBowling.Release` with the seed, recorded aim and release error, and the selected bowler. Then pass the flight from `BallPhysics.Bowl`, recorded swipe, field and match context to `Batting.Resolve`.
 
 ## Physical Android acceptance
 
-Install the profile APK with `adb install -r Builds/RealGroundCricket3D-profile.apk`. On a physical 4 GB Android phone, start a chase from the toss and play a full five overs, holding the innings open until the last legal delivery. Check touch response, the fielding camera, the result charts and a replay if triggered. Collect `RGC_DEVICE` from `adb logcat -d -s Unity`. The same report is saved as `last-chase-performance.txt` alongside `deliveries.csv` in Unity's app data.
+Run [Logs/Retry-DeviceTest.ps1](Logs/Retry-DeviceTest.ps1) from Administrator PowerShell after activating Unity and authorizing the Samsung SM-A253C over USB. It runs the EditMode suite, builds the profile APK, installs it with `adb install -r`, and captures the launch. Win the toss in two complete T5 matches and choose Bat first in one and Bowl first in the other. Use touch only. Check the menus for ghost text, both sets of result charts, and the imported character poses. Press Enter at the script prompt once both matches finish. It saves the `RGC_DEVICE` data in the desktop run folder.
 
-Record the phone model and RAM, APK bytes, frame rate and p99 frame time, plus peak visible triangles and draw calls. Treat a report with invalid rendering counters as insufficient for the rendering budgets. The generator separately reports imported stadium triangles and backdrop triangles. Unity 6 build, visual, and physical-device acceptance are pending for this source checkpoint.
+Record the phone model and RAM, APK bytes, frame rate and p99 frame time, plus peak visible triangles and draw calls. Treat a report with invalid rendering counters as insufficient for the rendering budgets. See [DEVICE-TEST-REPORT.md](DEVICE-TEST-REPORT.md) for the recorded desktop results and current retest status.

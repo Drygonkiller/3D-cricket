@@ -126,6 +126,9 @@ $apkFile = Get-Item -LiteralPath $apk
 if ($apkFile.Length -ne [long]$apkRecord.Matches[0].Groups[1].Value) { throw 'APK size differs from the build record.' }
 Write-Host $geometry
 Write-Host $apkRecord.Line
+$playerGeometry = Select-String -LiteralPath $buildLog -Pattern '^RGC_PLAYER_GEOMETRY .+' | Select-Object -Last 1 -ExpandProperty Line
+if (-not $playerGeometry) { throw "No imported player triangle record. See $buildLog" }
+Write-Host $playerGeometry
 Write-Host "Profile APK $apk"
 
 $adbPathList = @(& $adb devices -l)
@@ -173,12 +176,23 @@ if (-not $pidPattern) { throw "Unable to identify the game process. See $logcat"
 $crashes = Get-Content -LiteralPath $logcat | Where-Object { $_ -match "\s(?:$pidPattern)\s+\d+\s+[EF]\s+AndroidRuntime\s*:\s*(?:FATAL EXCEPTION|Process:)" -or $_ -match "AndroidRuntime\s*:\s*Process:\s*com\.drygonkiller\.realgroundcricket3d(?:,|\s|$)" }
 if ($crashes) { $crashes | Write-Host; throw "Logcat contains a crash record for the app. See $logcat" }
 Write-Host "Launch verified at the five-second check. Crash review log $logcat"
-Write-Host 'Game is on your phone. Play one full 5-over chase using touch only.'
-[void](Read-Host 'When the result screen appears, press Enter to collect performance')
+Write-Host 'Game is on your phone. Use touch only. Win the toss in two T5 matches: pick Bat first once and Bowl first once.'
+Write-Host 'Check the menu and innings screens for ghost text. If Mixamo clips are installed, observe idle, run and celebration.'
+[void](Read-Host 'Finish both matches, then press Enter to collect their performance reports')
 $chaseLog = Join-Path $runDir 'device-chase-logcat.txt'
 & $adb @adbTarget logcat -d -v threadtime -T $launchTime -s Unity | Set-Content -LiteralPath $chaseLog
 if ($LASTEXITCODE -ne 0) { throw "Could not read device performance logcat. See $chaseLog" }
-$performance = Select-String -LiteralPath $chaseLog -Pattern 'RGC_DEVICE model=.+' | Select-Object -Last 1
-if (-not $performance) { throw "No RGC_DEVICE record for this launch. See $chaseLog" }
-$performance.Matches[0].Value | Set-Content -LiteralPath (Join-Path $runDir 'last-chase-performance.txt')
-Write-Host $performance.Matches[0].Value
+$performance = @(Select-String -LiteralPath $chaseLog -Pattern 'RGC_DEVICE model=.+' |
+    ForEach-Object { $_.Matches[0].Value })
+if (-not $performance.Count) { throw "No RGC_DEVICE record for this launch. See $chaseLog" }
+$performance[-1] | Set-Content -LiteralPath (Join-Path $runDir 'last-chase-performance.txt')
+$t5 = @($performance | Where-Object { $_ -match 'model=SM-A253C\b.*\bovers=5\b.*\btoss_won=True\b' })
+$batFirst = $t5 | Where-Object { $_ -match '\bbats_first=True\b' } | Select-Object -Last 1
+$bowlFirst = $t5 | Where-Object { $_ -match '\bbats_first=False\b' } | Select-Object -Last 1
+if (-not $batFirst -or -not $bowlFirst) {
+    $performance | Write-Host
+    throw "Missing a T5 record for one of the two toss choices on the SM-A253C. See $chaseLog"
+}
+@($batFirst,$bowlFirst) | Set-Content -LiteralPath (Join-Path $runDir 'm2-match-performance.txt')
+$batFirst
+$bowlFirst

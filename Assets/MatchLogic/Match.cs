@@ -8,27 +8,35 @@ namespace RealGroundCricket.MatchLogic
     public sealed class Innings
     {
         private readonly int[] battingRuns = new int[11];
-        private readonly int[] overRuns = new int[5];
+        private readonly int[] overRuns;
         private readonly List<DeliveryRecord> records = new List<DeliveryRecord>(36);
         public bool Nets { get; }
         public int Target { get; }
+        public int OverLimit { get; }
         public int Runs { get; private set; }
         public int Wickets { get; private set; }
         public int Balls { get; private set; }
         public int Striker { get; private set; }
         public int NonStriker { get; private set; } = 1;
         public bool FreeHit { get; private set; }
-        public int BallsLeft => Math.Max(0, 30 - Balls);
+        public int BallsLeft => Math.Max(0, OverLimit * 6 - Balls);
         public int Needed => Math.Max(0, Target - Runs);
         public string Overs => $"{Balls / 6}.{Balls % 6}";
-        public bool Complete => !Nets && (Balls >= 30 || Wickets >= 10 || (Target > 0 && Runs >= Target));
+        public bool Complete => !Nets && (BallsLeft == 0 || Wickets >= 10 || (Target > 0 && Runs >= Target));
         public IReadOnlyList<int> BattingRuns => battingRuns;
         public IReadOnlyList<int> OverRuns => overRuns;
         public IReadOnlyList<DeliveryRecord> Records => records;
         public MatchResult Result => !Complete || Target == 0 ? MatchResult.Playing : Runs >= Target ? MatchResult.Win :
             Runs == Target - 1 ? MatchResult.Tie : MatchResult.Loss;
 
-        public Innings(int target = 0, bool nets = false) { Target = target; Nets = nets; }
+        public Innings(int target = 0, bool nets = false, int overs = 5)
+        {
+            if (overs != 5 && overs != 10) throw new ArgumentOutOfRangeException(nameof(overs));
+            Target = target;
+            Nets = nets;
+            OverLimit = overs;
+            overRuns = new int[overs];
+        }
 
         public void Apply(DeliveryRecord record)
         {
@@ -37,7 +45,7 @@ namespace RealGroundCricket.MatchLogic
             bool wicket = ball.Wicket == Dismissal.RunOut || (ball.Wicket != Dismissal.None && !FreeHit && ball.Legal);
             records.Add(record);
             battingRuns[Striker] += ball.BatRuns;
-            overRuns[Math.Min(Balls / 6, 4)] += ball.Total;
+            overRuns[Math.Min(Balls / 6, OverLimit - 1)] += ball.Total;
             Runs += ball.Total;
             if (ball.Legal) Balls++;
             if (ball.Extra == Extra.NoBall) FreeHit = true;
@@ -79,13 +87,13 @@ namespace RealGroundCricket.MatchLogic
         { Seed = seed; Swipe = swipe; Score = score; Speed = speed; Direction = direction; FreeHit = freeHit; }
     }
 
-    public sealed class MatchSession
+    public sealed partial class MatchSession
     {
         private SeededRandom deliveries;
         private Delivery? previous;
         public uint Seed { get; }
-        public Innings Opposition { get; }
-        public Innings Player { get; }
+        public Innings Opposition { get; private set; }
+        public Innings Player { get; private set; }
         public PitchFlight Current { get; private set; }
 
         public MatchSession(uint seed, bool nets = false)
@@ -98,9 +106,12 @@ namespace RealGroundCricket.MatchLogic
 
         public PitchFlight Next()
         {
+            if (IsFullMatch && (IsBowling || BetweenInnings || Result != MatchResult.Playing))
+                throw new InvalidOperationException("There is no AI delivery to start.");
             if (Current != null || Player.Complete) throw new InvalidOperationException("Finish the current ball before bowling.");
             Delivery plan;
-            do { plan = Delivery.FromSeed(deliveries.Next()); }
+            if (IsFullMatch) Field = Fields.ForOver(Player.Balls / 6, Overs);
+            do { plan = Delivery.FromSeed(deliveries.Next(), IsFullMatch && Field == FieldPreset.Middle); }
             while (previous.HasValue && plan.SamePlan(previous.Value));
             previous = plan;
             Current = BallPhysics.Bowl(plan);
@@ -110,15 +121,18 @@ namespace RealGroundCricket.MatchLogic
         public Resolution Play(Swipe swipe)
         {
             if (Current == null) throw new InvalidOperationException("No delivery is in play.");
-            int needed = Player.Nets ? int.MaxValue : Player.Needed;
-            return Batting.Resolve(Current, swipe, Player.FreeHit, needed);
+            var batting = Active;
+            int needed = batting.Nets || batting.Target == 0 ? int.MaxValue : batting.Needed;
+            return Batting.Resolve(Current, swipe, batting.FreeHit, needed, Field);
         }
 
         public void Finish(Swipe swipe, Resolution result)
         {
             if (Current == null) throw new InvalidOperationException("No delivery is in play.");
-            Player.Apply(new DeliveryRecord(Current.Delivery.Seed, swipe, result.Score, Current.Delivery.Kph, result.Angle, Player.FreeHit));
+            var batting = Active;
+            batting.Apply(new DeliveryRecord(Current.Delivery.Seed, swipe, result.Score, Current.Delivery.Kph, result.Angle, batting.FreeHit));
             Current = null;
+            if (IsFullMatch && IsBowling && result.Score.Legal && batting.Balls % 6 == 0) overDeliveries.Clear();
         }
 
         private static Innings SimulateOpposition(uint seed)

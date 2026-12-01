@@ -117,6 +117,7 @@ namespace RealGroundCricket.Editor
             camera.allowHDR = false; camera.allowMSAA = false;
             var controller = new GameObject("Cricket Broadcast",typeof(Broadcast)).GetComponent<Broadcast>();
             controller.television = camera; controller.bigScreen = score; controller.litShader = Shader.Find("Universal Render Pipeline/Lit");
+            controller.playerModel = LoadPlayer();
             controller.mixamoBases = new[] { FindClip("Idle"), FindClip("Run"), FindClip("Celebrate") };
 
             Lightmapping.lightingSettings = LightingAsset();
@@ -202,6 +203,52 @@ namespace RealGroundCricket.Editor
                 if (material.HasProperty("_Cull")) material.SetFloat("_Cull",(float)CullMode.Off);
             EditorUtility.SetDirty(material);
             return material;
+        }
+
+        private static GameObject LoadPlayer()
+        {
+            const string path = "Assets/Players/CricketPlayer.fbx";
+            if (!(AssetImporter.GetAtPath(path) is ModelImporter importer))
+                throw new BuildFailedException("Missing procedural player FBX. Run Tools/Blender/build_player.py.");
+            if (importer.animationType != ModelImporterAnimationType.Human || importer.optimizeGameObjects ||
+                importer.avatarSetup != ModelImporterAvatarSetup.CreateFromThisModel ||
+                importer.materialImportMode != ModelImporterMaterialImportMode.None || importer.importAnimation)
+            {
+                var imported = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                var transforms = imported.GetComponentsInChildren<Transform>(true);
+                var names = transforms.Select(bone => bone.name).ToHashSet();
+                var description = importer.humanDescription;
+                description.human = HumanTrait.BoneName.Where(names.Contains).Select(name => new HumanBone
+                {
+                    humanName = name, boneName = name, limit = new HumanLimit { useDefaultValues = true }
+                }).ToArray();
+                description.skeleton = transforms.Select(bone => new SkeletonBone
+                {
+                    name = bone.name, position = bone.localPosition, rotation = bone.localRotation, scale = bone.localScale
+                }).ToArray();
+                importer.animationType = ModelImporterAnimationType.Human;
+                importer.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+                importer.humanDescription = description;
+                importer.optimizeGameObjects = false;
+                importer.materialImportMode = ModelImporterMaterialImportMode.None;
+                importer.importAnimation = false;
+                importer.SaveAndReimport();
+            }
+
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            var skins = model.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            var parts = skins.ToDictionary(skin => skin.gameObject.name, skin =>
+                Enumerable.Range(0, skin.sharedMesh.subMeshCount).Sum(i => (long)skin.sharedMesh.GetIndexCount(i) / 3));
+            if (!parts.TryGetValue("Athlete", out var body) || !parts.TryGetValue("Fielder Cap", out var cap) ||
+                !parts.TryGetValue("Batting Gear", out var kit))
+                throw new BuildFailedException("The player FBX is missing a skinned body, cap or batting gear.");
+            if (body + Math.Max(cap,kit) > 6000)
+                throw new BuildFailedException("Imported player exceeds 6000 triangles.");
+            var animator = model.GetComponent<Animator>();
+            bool valid = animator && animator.avatar && animator.avatar.isValid && animator.avatar.isHuman;
+            Debug.Log($"RGC_PLAYER_GEOMETRY fielder_triangles={body+cap} batter_triangles={body+kit} humanoid_valid={valid}");
+            if (!valid) Debug.LogWarning("The imported player avatar is invalid. Cricket poses can run, but Mixamo retargeting is unavailable.");
+            return model;
         }
 
         private static AnimationClip FindClip(string name)

@@ -131,7 +131,8 @@ namespace RealGroundCricket.MatchLogic
 
     public static class Batting
     {
-        public static Resolution Resolve(PitchFlight flight, Swipe swipe, bool freeHit = false, int runsNeeded = int.MaxValue)
+        public static Resolution Resolve(PitchFlight flight, Swipe swipe, bool freeHit = false, int runsNeeded = int.MaxValue,
+            FieldPreset preset = FieldPreset.Powerplay)
         {
             var stroke = Stroke.Read(swipe);
             V contact = flight.AtBat.Position;
@@ -166,7 +167,7 @@ namespace RealGroundCricket.MatchLogic
             var horizontal = DirectionVector(angle);
             float pitch = elevation * MathF.PI / 180;
             var velocity = horizontal * (MathF.Cos(pitch) * speed) + new V(0, MathF.Sin(pitch) * speed, 0);
-            return Field(new Ball(contact, velocity), stroke, extra, protectedBall, angle, edge, runsNeeded);
+            return Field(new Ball(contact, velocity), stroke, extra, protectedBall, angle, edge, runsNeeded, Fields.Positions(preset));
         }
 
         private static bool IsSuitable(Delivery delivery, Shot shot)
@@ -185,7 +186,8 @@ namespace RealGroundCricket.MatchLogic
         private static V DirectionVector(float angle)
         { float r = angle * MathF.PI / 180; return new V(MathF.Sin(r), 0, -MathF.Cos(r)); }
 
-        private static Resolution Field(Ball ball, Stroke stroke, Extra extra, bool protectedBall, float angle, bool edge, int runsNeeded)
+        private static Resolution Field(Ball ball, Stroke stroke, Extra extra, bool protectedBall, float angle, bool edge,
+            int runsNeeded, IReadOnlyList<Fielder> fielders)
         {
             var path = new List<Ball>(480) { ball };
             for (int i = 1; i <= 2400; i++)
@@ -201,8 +203,8 @@ namespace RealGroundCricket.MatchLogic
                 }
 
                 if (i % 4 != 0 || time < .33f || ball.Position.Y > 2.15f) continue;
-                int fielder = Closest(ball.Position, out float distance);
-                float reaction = fielder == Powerplay.Positions.Count - 1 && edge ? .13f : .42f;
+                int fielder = Closest(ball.Position, out float distance, fielders);
+                float reaction = fielder == fielders.Count - 1 && edge ? .13f : .42f;
                 if (distance > MathF.Max(0, time - reaction) * Normal.FielderSpeed + .55f) continue;
                 bool catchable = ball.Bounces == 0 && (stroke.Lofted || edge) &&
                     (edge || ball.Velocity.Y < 0);
@@ -227,13 +229,15 @@ namespace RealGroundCricket.MatchLogic
             return new Resolution(new ScoreBall(3, extra, attemptedRuns: 3), stroke, path, angle: angle, duration: 10);
         }
 
-        public static int Closest(V position, out float distance)
+        public static int Closest(V position, out float distance) => Closest(position, out distance, Powerplay.Positions);
+
+        private static int Closest(V position, out float distance, IReadOnlyList<Fielder> fielders)
         {
             int closest = 0;
             distance = float.MaxValue;
-            for (int i = 0; i < Powerplay.Positions.Count; i++)
+            for (int i = 0; i < fielders.Count; i++)
             {
-                float candidate = (Powerplay.Positions[i].Start - position).Planar;
+                float candidate = (fielders[i].Start - position).Planar;
                 if (candidate >= distance) continue;
                 closest = i;
                 distance = candidate;

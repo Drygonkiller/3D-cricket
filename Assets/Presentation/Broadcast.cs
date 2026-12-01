@@ -14,9 +14,10 @@ namespace RealGroundCricket.Presentation
         public Camera television;
         public Renderer bigScreen;
         public Shader litShader;
+        public GameObject playerModel;
         public AnimationClip[] mixamoBases;
 
-        private enum Phase { Toss, Summary, WalkBack, RunUp, Pitch, Shot, Replay, Signal, Result }
+        private enum Phase { Toss, TossChoice, Summary, OverSelect, Aim, WalkBack, RunUp, Pitch, Shot, Replay, Signal, Result }
         private static readonly Vector3 Striking = new Vector3(.29f, 0, Ground.Bat + .19f);
         private static readonly Vector3 RunningEnd = new Vector3(-.47f, 0, -8.83f);
         private static readonly Vector3 BowlingEnd = new Vector3(-.34f, 0, -9.56f);
@@ -48,6 +49,7 @@ namespace RealGroundCricket.Presentation
         private float touchStartTime;
         private int finger = -1;
         private bool swiped, contactPlayed, gappedFrame;
+        private bool tossWon;
         private uint nextSession;
         private string logs;
         private ProfilerRecorder drawCalls, triangles;
@@ -60,16 +62,17 @@ namespace RealGroundCricket.Presentation
             Application.targetFrameRate = 60;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
             nextSession = unchecked((uint)DateTime.UtcNow.Ticks);
-            var blue = Kit(new Color(.052f,.31f,.41f), new Color(.075f,.14f,.23f));
-            var red = Kit(new Color(.62f,.22f,.18f), new Color(.25f,.095f,.11f));
+            metroKit = Kit(new Color(.052f,.31f,.41f), new Color(.075f,.14f,.23f));
+            coastalKit = Kit(new Color(.62f,.22f,.18f), new Color(.25f,.095f,.11f));
             var cream = Kit(new Color(.91f,.89f,.71f), new Color(.095f,.13f,.16f));
-            striker = new PlayerRig("Striker", blue, true, mixamoBases);
-            partner = new PlayerRig("Non-striker", blue, true, mixamoBases);
-            bowler = new PlayerRig("Bowler", red, false, mixamoBases);
-            umpire = new PlayerRig("Bowler’s-end umpire", cream, false, null);
-            squareUmpire = new PlayerRig("Square-leg umpire", cream, false, null);
+            striker = new PlayerRig(playerModel,"Striker", metroKit, true, mixamoBases);
+            partner = new PlayerRig(playerModel,"Non-striker", metroKit, true, mixamoBases);
+            bowler = new PlayerRig(playerModel,"Bowler", coastalKit, false, mixamoBases);
+            umpire = new PlayerRig(playerModel,"Bowler's-end umpire", cream, false, null);
+            squareUmpire = new PlayerRig(playerModel,"Square-leg umpire", cream, false, null);
             field = new PlayerRig[Powerplay.Positions.Count];
-            for (int i = 0; i < field.Length; i++) field[i] = new PlayerRig(Powerplay.Positions[i].Name, red, false, mixamoBases);
+            for (int i = 0; i < field.Length; i++)
+                field[i] = new PlayerRig(playerModel,Powerplay.Positions[i].Name, coastalKit, false, mixamoBases);
             var sphere = new GameObject("Custom-simulated cricket ball",typeof(MeshFilter),typeof(MeshRenderer));
             sphere.GetComponent<MeshFilter>().sharedMesh = CricketBallMesh();
             var ballMaterial = new Material(litShader);
@@ -122,38 +125,88 @@ namespace RealGroundCricket.Presentation
             if (hudCanvas) Destroy(hudCanvas.gameObject);
             drawCalls.Dispose(); triangles.Dispose();
             striker?.Dispose(); partner?.Dispose(); bowler?.Dispose();
+            umpire?.Dispose(); squareUmpire?.Dispose();
             if (field != null) foreach (var fielder in field) fielder.Dispose();
         }
 
         private void StartMatch(bool nets, bool heads = true)
         {
-            var rng = new SeededRandom(nextSession);
-            nextSession = rng.Next();
-            bool coinIsHeads = (rng.Next() & 1) == 0;
-            toss = coinIsHeads == heads ? "You won the toss and chose to chase" : "Coastal XI won the toss and chose to bat";
-            match = new MatchSession(nextSession, nets);
+            var decision = new TossDecision(nextSession, heads);
+            nextSession = decision.MatchSeed;
+            tossWon = decision.PlayerWon;
             frameTimes.Clear(); peakDraws = 0; peakTriangles = 0; speed = 0; announcement = "";
-            if (!File.Exists(logs)) Append("innings,session_seed,delivery_seed,swipe_x,swipe_y,swipe_seconds,timing_ms,kph,free_hit,runs_needed,bat_runs,extra,wicket");
+            chartOpposition = false;
+            PrepareLog();
             display?.Set("0/0", "");
-            if (nets) NextBall();
+            if (nets)
+            {
+                match = new MatchSession(nextSession, nets: true);
+                SetEnds();
+                NextBall();
+            }
+            else if (tossWon)
+            {
+                toss = "Metro XI won the toss";
+                Stage(Phase.TossChoice);
+            }
             else
             {
-                foreach (var record in match.Opposition.Records) Log("AI", record, int.MaxValue);
-                Stage(Phase.Summary);
+                bool coastalBats = decision.OppositionBatsFirst;
+                toss = coastalBats ? "Coastal XI won the toss and chose to bat" : "Coastal XI won the toss and chose to bowl";
+                BeginFullMatch(!coastalBats);
             }
+        }
+
+        private void BeginFullMatch(bool batsFirst)
+        {
+            match = new MatchSession(nextSession, chosenOvers, batsFirst);
+            SetEnds();
+            Stage(Phase.Summary);
+        }
+
+        private void BeginInnings()
+        {
+            if (match.BetweenInnings) match.StartSecondInnings();
+            SetEnds();
+            speed = 0;
+            display?.Set("0/0", "");
+            NextBall();
+        }
+
+        private void SetEnds()
+        {
+            bool bowling = match.IsBowling;
+            striker.SetKit(bowling ? coastalKit : metroKit);
+            partner.SetKit(bowling ? coastalKit : metroKit);
+            bowler.SetKit(bowling ? metroKit : coastalKit);
+            foreach (var fielder in field) fielder.SetKit(bowling ? metroKit : coastalKit);
         }
 
         private void NextBall()
         {
-            flight = match.Next(); swipe = Leave; outcome = null; swiped = false; contactPlayed = false; finger = -1;
+            swipe = Leave; outcome = null; swiped = false; contactPlayed = false; finger = -1;
             announcement = "";
+            if (match.IsBowling)
+            {
+                flight = null;
+                releaseError = null;
+                patternRead = false;
+                if (match.RequiresBowler)
+                {
+                    selectedField = Fields.ForOver(match.Active.Balls / 6, match.Overs);
+                    Stage(Phase.OverSelect);
+                }
+                else Stage(Phase.Aim);
+                return;
+            }
+            flight = match.Next();
             Stage(Phase.WalkBack);
         }
 
         private void Stage(Phase next)
         {
             phase = next; timer = 0; hudDirty = true;
-            if (next == Phase.Toss || next == Phase.Summary || next == Phase.Result) ball.gameObject.SetActive(false);
+            if (next != Phase.Pitch && next != Phase.Shot && next != Phase.Replay) ball.gameObject.SetActive(false);
         }
 
         private void Update()
@@ -173,8 +226,12 @@ namespace RealGroundCricket.Presentation
             IdlePlayers();
             switch (phase)
             {
-                case Phase.Toss: case Phase.Summary:
+                case Phase.Toss: case Phase.TossChoice: case Phase.Summary:
                     CameraTo(new Vector3(43, 34, -53), Vector3.zero, 54, dt); break;
+                case Phase.OverSelect: case Phase.Aim:
+                    CameraTo(new Vector3(0, 24, -13), new Vector3(0, 0, 3), 36, dt);
+                    if (phase == Phase.Aim) TrackAim();
+                    break;
                 case Phase.WalkBack:
                     ball.gameObject.SetActive(false);
                     bowler.Set(Vector3.Lerp(BowlingEnd, RunUpStart, timer / .85f), Vector3.back, Pose.Walk, timer);
@@ -186,12 +243,25 @@ namespace RealGroundCricket.Presentation
                     float run = Mathf.Min(timer / RunUp, 1);
                     bowler.Set(Vector3.Lerp(RunUpStart, BowlingEnd, run), Vector3.forward,
                         run > .79f ? Pose.Deliver : Pose.Run, run > .79f ? (run - .79f) / .21f * ReleasePose : timer);
-                    if (run >= 1) { speed = flight.Delivery.Kph; Stage(Phase.Pitch); }
+                    if (match.IsBowling)
+                    {
+                        TrackRelease();
+                        if (timer >= RunUp + ReleaseTail && !releaseError.HasValue)
+                            releaseError = PlayerBowling.OverstepMs + 1;
+                        if (releaseError.HasValue && run >= .96f)
+                        {
+                            flight = match.Release(aim, releaseError.Value, out swipe, out patternRead);
+                            swiped = true;
+                            speed = flight.Delivery.Kph;
+                            Stage(Phase.Pitch);
+                        }
+                    }
+                    else if (run >= 1) { speed = flight.Delivery.Kph; Stage(Phase.Pitch); }
                     break;
                 case Phase.Pitch:
                     CameraTo(Cam, Focus, 43, dt);
                     float pitchTime = timer * PitchRate;
-                    if (outcome == null) TrackTouch();
+                    if (outcome == null && !match.IsBowling) TrackTouch();
                     PlayPitch(pitchTime);
                     float elapsed = (pitchTime - flight.ContactSeconds) * 1000;
                     if (outcome == null && ((swiped && elapsed >= 0) || elapsed >= Normal.ContactMs))
@@ -224,7 +294,8 @@ namespace RealGroundCricket.Presentation
                             outcome.Score.Wicket == Dismissal.Lbw ? Pose.Appeal : Pose.Celebrate,timer);
                     if (timer > 1.25f)
                     {
-                        if (match.Player.Complete) FinishMatch();
+                        if (match.BetweenInnings) Stage(Phase.Summary);
+                        else if (match.Active.Complete) FinishMatch();
                         else NextBall();
                     }
                     break;
@@ -233,7 +304,7 @@ namespace RealGroundCricket.Presentation
             RefreshHud();
         }
 
-        private void OnApplicationFocus(bool focus) { gappedFrame = true; if (!focus) finger = -1; }
+        private void OnApplicationFocus(bool focus) { gappedFrame = true; if (!focus) finger = aimFinger = -1; }
 
         private void IdlePlayers()
         {
@@ -242,9 +313,10 @@ namespace RealGroundCricket.Presentation
             bowler.Set(RunUpStart, Vector3.forward, Pose.Idle, timer);
             umpire.Set(new Vector3(.32f,0,-11.9f), Vector3.forward, Pose.Idle, timer);
             squareUmpire.Set(new Vector3(17,0,8.55f), Vector3.left, Pose.Idle, timer);
+            var positions = Fields.Positions(match?.Field ?? FieldPreset.Powerplay);
             for (int i = 0; i < field.Length; i++)
             {
-                Vector3 start = World(Powerplay.Positions[i].Start);
+                Vector3 start = World(positions[i].Start);
                 field[i].Set(start, Striking - start, i == field.Length - 1 ? Pose.Take : Pose.Idle, timer);
             }
         }
@@ -265,7 +337,7 @@ namespace RealGroundCricket.Presentation
             }
             if (airborne.z > 10.2f)
             {
-                Vector3 keeper = World(Powerplay.Positions[field.Length-1].Start);
+                Vector3 keeper = World(Fields.Positions(match.Field)[field.Length-1].Start);
                 keeper.x += Mathf.Clamp(airborne.x,-1.1f,1.1f) * Mathf.Clamp01((airborne.z-10.2f)/2.1f);
                 field[field.Length-1].Set(keeper,Vector3.back,Pose.Take,relative);
             }
@@ -287,7 +359,7 @@ namespace RealGroundCricket.Presentation
 
             if (outcome.Chaser >= 0)
             {
-                Vector3 start = World(Powerplay.Positions[outcome.Chaser].Start);
+                Vector3 start = World(Fields.Positions(match.Field)[outcome.Chaser].Start);
                 Vector3 caught = World(outcome.FieldingPoint); caught.y = 0;
                 float progress = Mathf.Clamp01((seconds - .24f) / Mathf.Max(.18f, outcome.FieldingSeconds - .24f));
                 bool retrieved = seconds >= outcome.FieldingSeconds;
@@ -315,15 +387,16 @@ namespace RealGroundCricket.Presentation
         private void ShowSignal()
         {
             var score = outcome.Score;
-            int needed = match.Player.Nets ? int.MaxValue : match.Player.Needed;
+            var innings = match.Active;
+            int needed = innings.Target == 0 ? int.MaxValue : innings.Needed;
             match.Finish(swipe, outcome);
-            var records = match.Player.Records;
-            Log(match.Player.Nets ? "NETS" : "CHASE", records[records.Count - 1], needed);
+            var records = innings.Records;
+            Log(innings.Nets ? "NETS" : match.IsBowling ? "COASTAL" : "METRO", records[records.Count - 1], needed);
             announcement = score.Wicket != Dismissal.None ? "OUT!  " + WicketLabel(score.Wicket) : score.Boundary == 6 ? "SIX!" :
                 score.Boundary == 4 ? "FOUR!" : score.Extra == Extra.Wide ? "WIDE" : score.Extra == Extra.NoBall ? "NO BALL" :
                 score.BatRuns == 0 ? "DOT BALL" : score.BatRuns == 1 ? "1 RUN" : $"{score.BatRuns} RUNS";
             string board = score.Wicket != Dismissal.None ? "OUT!" : score.Boundary == 6 ? "SIX!" : score.Boundary == 4 ? "FOUR!" : "";
-            display?.Set($"{match.Player.Runs}/{match.Player.Wickets}", board);
+            display?.Set($"{innings.Runs}/{innings.Wickets}", board);
             if (board.Length > 0) { crowd = 1; sound.Swell(score.Wicket == Dismissal.Lbw); }
             Stage(score.Boundary == 6 || score.Wicket != Dismissal.None ? Phase.Replay : Phase.Signal);
         }
@@ -380,7 +453,31 @@ namespace RealGroundCricket.Presentation
         private void Log(string side, DeliveryRecord record, int runsNeeded)
         {
             Debug.Log($"{side} delivery seed {record.Seed} / session {match.Seed}, {record.Score.Total} runs, {record.Score.Wicket}");
-            Append(FormattableString.Invariant($"{side},{match.Seed},{record.Seed},{record.Swipe.X:R},{record.Swipe.Y:R},{record.Swipe.Seconds:R},{record.Swipe.TimingMs},{record.Speed:R},{record.FreeHit},{runsNeeded},{record.Score.BatRuns},{record.Score.Extra},{record.Score.Wicket}"));
+            var plan = flight.Delivery;
+            string execution = releaseError.HasValue
+                ? FormattableString.Invariant($"player,{match.BowlerIndex},{aim.X:R},{aim.Z:R},{releaseError.Value},{PlayerBowling.Grade(releaseError.Value)},{patternRead}")
+                : "ai,,,,,,";
+            Append(FormattableString.Invariant($"{side},{match.Seed},{record.Seed},{record.Swipe.X:R},{record.Swipe.Y:R},{record.Swipe.Seconds:R},{record.Swipe.TimingMs},{record.Speed:R},{record.FreeHit},{runsNeeded},{record.Score.BatRuns},{record.Score.Extra},{record.Score.Wicket},{match.InningsNumber},{match.Field},{plan.Type},{plan.Line},{plan.Length},{plan.AtBatX:R},{plan.BounceZ:R},{plan.Swing:R},{plan.Spin:R},{plan.NoBall},{execution}"));
+        }
+
+        private const string LogColumns = "innings,session_seed,delivery_seed,swipe_x,swipe_y,swipe_seconds,timing_ms,kph,free_hit,runs_needed,bat_runs,extra,wicket";
+        private const string MatchColumns = ",innings_number,field,type,line,length,at_bat_x,bounce_z,swing,spin,no_ball,bowling,bowler,aim_x,aim_z,release_ms,release_quality,pattern_read";
+
+        private void PrepareLog()
+        {
+            if (!File.Exists(logs)) { Append(LogColumns + MatchColumns); return; }
+            try
+            {
+                var rows = File.ReadAllLines(logs);
+                if (rows.Length == 0) { Append(LogColumns + MatchColumns); return; }
+                if (rows[0] != LogColumns) return;
+                rows[0] += MatchColumns;
+                for (int i = 1; i < rows.Length; i++) rows[i] += ",,,,,,,,,,,,,,,,,";
+                string temporary = logs + ".tmp";
+                File.WriteAllLines(temporary, rows);
+                File.Replace(temporary, logs, null);
+            }
+            catch (IOException error) { Debug.LogWarning(error.Message); }
         }
 
         private void Append(string row)
@@ -397,7 +494,7 @@ namespace RealGroundCricket.Presentation
             int p99 = Mathf.Max(0, Mathf.CeilToInt(frameTimes.Count * .99f) - 1);
             float avg = elapsed > 0 ? 1000 * frameTimes.Count / elapsed : 0;
             float p99Ms = frameTimes.Count > 0 ? frameTimes[p99] : 0;
-            string report = FormattableString.Invariant($"RGC_DEVICE model={SystemInfo.deviceModel} ram_mib={SystemInfo.systemMemorySize} frames={frameTimes.Count} avg_fps={avg:F2} p99_ms={p99Ms:F2} peak_draw_calls={peakDraws} peak_triangles={peakTriangles} render_counters_valid={drawCalls.Valid && triangles.Valid}");
+            string report = FormattableString.Invariant($"RGC_DEVICE model={SystemInfo.deviceModel} ram_mib={SystemInfo.systemMemorySize} frames={frameTimes.Count} avg_fps={avg:F2} p99_ms={p99Ms:F2} peak_draw_calls={peakDraws} peak_triangles={peakTriangles} render_counters_valid={drawCalls.Valid && triangles.Valid} overs={match.Overs} session_seed={match.Seed} toss_won={tossWon} bats_first={match.PlayerBatsFirst} metro_runs={match.Player.Runs} coastal_runs={match.Opposition.Runs} result={match.Result}");
             Debug.Log(report);
             try { File.WriteAllText(Path.Combine(Application.persistentDataPath, "last-chase-performance.txt"), report); }
             catch (IOException error) { Debug.LogWarning(error.Message); }
