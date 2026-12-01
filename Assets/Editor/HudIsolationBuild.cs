@@ -24,16 +24,13 @@ namespace RealGroundCricket.Editor
             const string folder = "Assets/HudIsolation";
             if (!AssetDatabase.IsValidFolder(folder)) AssetDatabase.CreateFolder("Assets","HudIsolation");
             if (!AssetDatabase.IsValidFolder("Assets/Stadium")) AssetDatabase.CreateFolder("Assets","Stadium");
+            // The desktop script stages the full TMP resources before Unity starts importing assets.
+            const string resources = "Assets/TextMesh Pro/Resources/";
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            var font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(resources+"Fonts & Materials/LiberationSans SDF.asset");
+            if (!AssetDatabase.LoadAssetAtPath<TMP_Settings>(resources+"TMP Settings.asset") || !font || !font.material)
+                throw new BuildFailedException("The scratch project could not load TMP Settings and the LiberationSans SDF font/material from "+resources);
             var pipeline = AndroidBuild.SetupPipeline();
-            var settings = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(TMP_Text).Assembly);
-            if (settings == null) throw new BuildFailedException("The scratch project could not locate TextMeshPro resources.");
-            if (!Resources.Load<TMP_Settings>("TMP Settings"))
-            {
-                AssetDatabase.ImportPackage(Path.Combine(settings.resolvedPath,"Package Resources","TMP Essential Resources.unitypackage"),false);
-                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
-            }
-            var font = Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF");
-            if (!font) throw new BuildFailedException("The scratch project could not import TMP Essential Resources.");
 
             var plain = new Material(font.material);
             plain.DisableKeyword("UNDERLAY_ON");

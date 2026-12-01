@@ -74,6 +74,49 @@ function Invoke-UnityBatch {
     }
 }
 
+function Initialize-IsolationTextResources([string]$ScratchProject, [string]$Editor, [string]$RunDirectory) {
+    # The Assets copy already includes the main project's TMP files and .meta files, when present.
+    $resources = Join-Path $ScratchProject 'Assets\TextMesh Pro\Resources'
+    $required = 'TMP Settings.asset', 'Fonts & Materials\LiberationSans SDF.asset'
+    $missing = @($required | Where-Object {
+        $asset = Join-Path $resources $_
+        -not (Test-Path -LiteralPath $asset -PathType Leaf) -or -not (Test-Path -LiteralPath "$asset.meta" -PathType Leaf)
+    })
+    if ($missing.Count -eq 0) {
+        Write-Host 'Scratch TMP resources copied from the main project.'
+        return
+    }
+
+    # Stage the editor's bundled unitypackage before startup so the initial asset import sees the full package.
+    $archive = Join-Path (Split-Path -Parent $Editor) 'Data\Resources\PackageManager\BuiltInPackages\com.unity.ugui\Package Resources\TMP Essential Resources.unitypackage'
+    if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) { throw "The Unity editor's TMP Essential Resources package is missing at $archive" }
+    $unpacked = (New-Item -ItemType Directory -Path (Join-Path $RunDirectory 'TmpEssentialResources')).FullName
+    & tar.exe -xzf $archive -C $unpacked
+    if ($LASTEXITCODE -ne 0) { throw "Could not extract TMP Essential Resources from $archive" }
+
+    $tmpRoot = [IO.Path]::GetFullPath((Join-Path $ScratchProject 'Assets\TextMesh Pro'))
+    foreach ($record in (Get-ChildItem -LiteralPath $unpacked -Recurse -File -Filter 'pathname')) {
+        $relative = [IO.File]::ReadAllText($record.FullName).Trim()
+        if ($relative -notmatch '^Assets/TextMesh Pro(?:/|$)') { continue }
+        $target = [IO.Path]::GetFullPath((Join-Path $ScratchProject $relative))
+        if ($target -ne $tmpRoot -and -not $target.StartsWith($tmpRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Invalid TMP package path $relative"
+        }
+        $payload = Join-Path $record.DirectoryName 'asset'
+        if (Test-Path -LiteralPath $payload -PathType Leaf) {
+            $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $target))
+            Copy-Item -LiteralPath $payload -Destination $target -Force
+        } else {
+            $null = [IO.Directory]::CreateDirectory($target)
+        }
+        Copy-Item -LiteralPath (Join-Path $record.DirectoryName 'asset.meta') -Destination "$target.meta" -Force
+    }
+    foreach ($relative in $required) {
+        if (-not (Test-Path -LiteralPath (Join-Path $resources $relative) -PathType Leaf)) { throw "TMP Essential Resources did not contain $relative" }
+    }
+    Write-Host 'Scratch TMP resources staged from the Unity editor package.'
+}
+
 if (-not (Test-Path -LiteralPath $unity -PathType Leaf)) { throw "Unity 6000.3.10f1 is missing at $unity" }
 if ((Get-Item -LiteralPath $unity).VersionInfo.ProductVersion -notlike '6000.3.10f1*') { throw 'The editor version does not match 6000.3.10f1.' }
 if (-not (Test-Path -LiteralPath (Join-Path $project 'Assets\Ground\RealGround.fbx') -PathType Leaf)) { throw 'RealGround.fbx is missing.' }
@@ -86,8 +129,9 @@ if ($TextIsolation) {
     $original = $project
     $project = (New-Item -ItemType Directory -Path (Join-Path $runDir 'ScratchProject')).FullName
     foreach ($folder in 'Assets','Packages','ProjectSettings') {
-        Copy-Item -LiteralPath (Join-Path $original $folder) -Destination $project -Recurse
+        Copy-Item -LiteralPath (Join-Path $original $folder) -Destination $project -Recurse -Force
     }
+    Initialize-IsolationTextResources -ScratchProject $project -Editor $unity -RunDirectory $runDir
     $buildLog = Join-Path $runDir 'text-build.log'
     $apk = Join-Path $project 'Builds\CricketTextIsolation.apk'
     $package += '.textprobe'
