@@ -1,5 +1,23 @@
 # Real Ground Cricket 3D — Device Test Report
 
+## November 30, 2026 (JST) — Desktop build and phone chase succeeded
+
+| Check | Result |
+| --- | --- |
+| Source commit | `94b97e49031c7e5f070602909473e0dcea597a41` on `main`. |
+| Desktop run | `Logs/desktop-device-20261130-234821`, Unity `6000.3.10f1`, administrator PowerShell. |
+| EditMode | 18 total, 18 passed, 0 failed, 0 skipped. Verified from the results XML. |
+| Android profile build | Exit code 0, with successful batch exit recorded in the build log. `RGC_GEOMETRY stadium_imported_triangles=10304`. |
+| APK | `RGC_APK file=Builds/RealGroundCricket3D-profile.apk bytes=40378184`. The local file matches the logged size. Tested build was the development/profile APK. |
+| Phone and install | Samsung `SM-A253C`, Android 16. The owner reported `adb install -r` returned `Success`. |
+| Launch and chase | The owner played a full chase and reached the target of 38. The shell date command failed during automated launch/log capture, so a launch screenshot and device crash check are unavailable for this run. |
+| `RGC_DEVICE` | No record captured by the desktop script. Measured FPS and render counters are unavailable in the run folder. |
+
+### Praveen's playing verdict:
+
+Won the chase by reaching the target of 38. Batting timing was too hard, and the game felt laggy.
+
+
 ## November 30, 2026 (JST) — Desktop EditMode passed, stadium import crashed
 
 | Check | Observed result |
