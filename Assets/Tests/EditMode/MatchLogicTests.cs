@@ -105,14 +105,18 @@ namespace RealGroundCricket.Tests
         {
             Timing At(int ms) => Stroke.Read(new Swipe(-.4f, -.55f, .20f, ms)).Timing;
 
-            Assert.That(At(-40), Is.EqualTo(Timing.Perfect));
-            Assert.That(At(40), Is.EqualTo(Timing.Perfect));
-            Assert.That(At(-41), Is.EqualTo(Timing.Good));
-            Assert.That(At(41), Is.EqualTo(Timing.Good));
-            Assert.That(At(-90), Is.EqualTo(Timing.Good));
-            Assert.That(At(90), Is.EqualTo(Timing.Good));
-            Assert.That(At(-91), Is.EqualTo(Timing.Early));
-            Assert.That(At(91), Is.EqualTo(Timing.Late));
+            Assert.That(At(-80), Is.EqualTo(Timing.Perfect));
+            Assert.That(At(80), Is.EqualTo(Timing.Perfect));
+            Assert.That(At(-81), Is.EqualTo(Timing.Good));
+            Assert.That(At(81), Is.EqualTo(Timing.Good));
+            Assert.That(At(-180), Is.EqualTo(Timing.Good));
+            Assert.That(At(180), Is.EqualTo(Timing.Good));
+            Assert.That(At(-181), Is.EqualTo(Timing.Early));
+            Assert.That(At(181), Is.EqualTo(Timing.Late));
+            Assert.That(At(-300), Is.EqualTo(Timing.Early));
+            Assert.That(At(300), Is.EqualTo(Timing.Late));
+            Assert.That(At(-301), Is.EqualTo(Timing.Miss));
+            Assert.That(At(301), Is.EqualTo(Timing.Miss));
         }
 
         [Test]
@@ -170,7 +174,7 @@ namespace RealGroundCricket.Tests
         public void RiskySecondRunCanEndWithARunOut()
         {
             var flight = BallPhysics.Bowl(Delivery.FromSeed(6));
-            var swipe = new Swipe(-.22f,-.50f,.27f,-56);
+            var swipe = new Swipe(-.22f,-.50f,.27f,-Normal.PerfectMs-1);
             var ball = Batting.Resolve(flight,swipe).Score;
             Assert.That(ball.Wicket, Is.EqualTo(Dismissal.RunOut));
             Assert.That(ball.AttemptedRuns, Is.EqualTo(ball.BatRuns + 1));
@@ -184,8 +188,8 @@ namespace RealGroundCricket.Tests
         public void RopeCrossingScoresFourAfterABounceAndSixOnTheFull()
         {
             var flight = BallPhysics.Bowl(Delivery.FromSeed(0));
-            var four = Batting.Resolve(flight,new Swipe(-.16f,-.5f,.18f,-56));
-            var six = Batting.Resolve(flight,new Swipe(-.63f,.5f,.18f,-56));
+            var four = Batting.Resolve(flight,new Swipe(-.16f,-.5f,.18f,-Normal.PerfectMs-1));
+            var six = Batting.Resolve(flight,new Swipe(-.63f,.5f,.18f,-Normal.PerfectMs-1));
             var fourAtRope = four.AfterBat.Last();
             var sixAtRope = six.AfterBat.Last();
             Assert.That(four.Score.Boundary, Is.EqualTo(4));

@@ -1,8 +1,11 @@
+param([switch]$TextIsolation)
+
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 $unity = 'C:\Program Files\Unity\Hub\Editor\6000.3.10f1\Editor\Unity.exe'
 $adb = Join-Path (Split-Path -Parent $unity) 'Data\PlaybackEngines\AndroidPlayer\SDK\platform-tools\adb.exe'
-$runDir = Join-Path $PSScriptRoot ('desktop-device-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$prefix = if ($TextIsolation) { 'desktop-text-' } else { 'desktop-device-' }
+$runDir = Join-Path $PSScriptRoot ($prefix + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 $package = 'com.drygonkiller.realgroundcricket3d'
 
 function Invoke-UnityBatch {
@@ -79,62 +82,80 @@ if (Get-Process Unity -ErrorAction SilentlyContinue) { throw 'Close the Unity Ed
 New-Item -ItemType Directory -Path $runDir | Out-Null
 Write-Host "Results folder $runDir"
 
-$testXml = Join-Path $runDir 'EditModeResults.xml'
-$testLog = Join-Path $runDir 'editmode.log'
-$unityArgs = @(
-    '-batchmode', '-nographics', '-projectPath', ('"' + $project + '"'),
-    '-runTests', '-testPlatform', 'EditMode', '-testResults', ('"' + $testXml + '"'),
-    '-logFile', ('"' + $testLog + '"')
-)
-$testError = $null
-try {
-    Invoke-UnityBatch -Stage 'EditMode' -Arguments $unityArgs -LogPath $testLog -Timeout ([TimeSpan]::FromMinutes(30))
-} catch {
-    $testError = $_
-}
-if (-not (Test-Path -LiteralPath $testXml -PathType Leaf)) {
+if ($TextIsolation) {
+    $original = $project
+    $project = (New-Item -ItemType Directory -Path (Join-Path $runDir 'ScratchProject')).FullName
+    foreach ($folder in 'Assets','Packages','ProjectSettings') {
+        Copy-Item -LiteralPath (Join-Path $original $folder) -Destination $project -Recurse
+    }
+    $buildLog = Join-Path $runDir 'text-build.log'
+    $apk = Join-Path $project 'Builds\CricketTextIsolation.apk'
+    $package += '.textprobe'
+    $isolationArgs = @('-batchmode','-quit','-buildTarget','Android','-projectPath',('"'+$project+'"'),
+        '-executeMethod','RealGroundCricket.Editor.HudIsolationBuild.Build','-rgcScratchProject',
+        '-logFile',('"'+$buildLog+'"'))
+    Invoke-UnityBatch -Stage 'Scratch text isolation' -Arguments $isolationArgs -LogPath $buildLog -Timeout ([TimeSpan]::FromMinutes(60))
+    if (-not (Test-Path -LiteralPath $apk -PathType Leaf)) { throw "Missing scratch APK. See $buildLog" }
+} else {
+    $testXml = Join-Path $runDir 'EditModeResults.xml'
+    $testLog = Join-Path $runDir 'editmode.log'
+    $unityArgs = @(
+        '-batchmode', '-nographics', '-projectPath', ('"' + $project + '"'),
+        '-runTests', '-testPlatform', 'EditMode', '-testResults', ('"' + $testXml + '"'),
+        '-logFile', ('"' + $testLog + '"')
+    )
+    $testError = $null
+    try {
+        Invoke-UnityBatch -Stage 'EditMode' -Arguments $unityArgs -LogPath $testLog -Timeout ([TimeSpan]::FromMinutes(30))
+    } catch {
+        $testError = $_
+    }
+    if (-not (Test-Path -LiteralPath $testXml -PathType Leaf)) {
+        if ($testError) { throw $testError }
+        throw "EditMode produced no XML. See $testLog"
+    }
+    [xml]$xml = Get-Content -LiteralPath $testXml -Raw
+    $result = $xml.SelectSingleNode('/test-run')
+    if (-not $result) { throw "No test-run node in $testXml" }
+    Write-Host "EditMode total=$($result.GetAttribute('total')) passed=$($result.GetAttribute('passed')) failed=$($result.GetAttribute('failed'))"
+    foreach ($failure in $result.SelectNodes(".//test-case[@result='Failed']")) {
+        Write-Host "$($failure.GetAttribute('fullname')) $($failure.failure.message)"
+    }
     if ($testError) { throw $testError }
-    throw "EditMode produced no XML. See $testLog"
-}
-[xml]$xml = Get-Content -LiteralPath $testXml -Raw
-$result = $xml.SelectSingleNode('/test-run')
-if (-not $result) { throw "No test-run node in $testXml" }
-Write-Host "EditMode total=$($result.GetAttribute('total')) passed=$($result.GetAttribute('passed')) failed=$($result.GetAttribute('failed'))"
-foreach ($failure in $result.SelectNodes(".//test-case[@result='Failed']")) {
-    Write-Host "$($failure.GetAttribute('fullname')) $($failure.failure.message)"
-}
-if ($testError) { throw $testError }
-if ($result.GetAttribute('result') -ne 'Passed' -or [int]$result.GetAttribute('passed') -lt 1) {
-    throw "EditMode did not pass. See $testLog"
-}
+    if ($result.GetAttribute('result') -ne 'Passed' -or [int]$result.GetAttribute('passed') -lt 1) {
+        throw "EditMode did not pass. See $testLog"
+    }
 
-$buildLog = Join-Path $runDir 'android-build.log'
-$apk = Join-Path $project 'Builds\RealGroundCricket3D-profile.apk'
-$buildArgs = @(
-    '-batchmode', '-quit', '-buildTarget', 'Android', '-projectPath', ('"' + $project + '"'),
-    # Avoid concurrent native mesh unwrap jobs while the stadium FBX imports.
-    '-job-worker-count', '1',
-    '-executeMethod', 'RealGroundCricket.Editor.AndroidBuild.Build', '-profileDevice',
-    '-logFile', ('"' + $buildLog + '"')
-)
-Invoke-UnityBatch -Stage 'Android build' -Arguments $buildArgs -LogPath $buildLog -Timeout ([TimeSpan]::FromMinutes(60))
-if (-not (Test-Path -LiteralPath $buildLog -PathType Leaf)) { throw "Android build produced no log at $buildLog" }
-$geometry = Select-String -LiteralPath $buildLog -Pattern '^RGC_GEOMETRY\s+stadium_imported_triangles=\d+' | Select-Object -Last 1 -ExpandProperty Line
-$apkRecord = Select-String -LiteralPath $buildLog -Pattern '^RGC_APK\s+file=.*\s+bytes=(\d+)\s*$' | Select-Object -Last 1
-if (-not $geometry -or -not $apkRecord) { throw "Expected build records are missing. See $buildLog" }
-$apkFile = Get-Item -LiteralPath $apk
-if ($apkFile.Length -ne [long]$apkRecord.Matches[0].Groups[1].Value) { throw 'APK size differs from the build record.' }
-Write-Host $geometry
-Write-Host $apkRecord.Line
-$playerGeometry = Select-String -LiteralPath $buildLog -Pattern '^RGC_PLAYER_GEOMETRY .+' | Select-Object -Last 1 -ExpandProperty Line
-if (-not $playerGeometry) { throw "No imported player triangle record. See $buildLog" }
-Write-Host $playerGeometry
-$playerBounds = Select-String -LiteralPath $buildLog -Pattern '^RGC_PLAYER_BOUNDS .+' | Select-Object -Last 1 -ExpandProperty Line
-$hudValidation = Select-String -LiteralPath $buildLog -Pattern '^RGC_HUD_VALIDATION broadcasts=1 canvases=1 cameras=1 input_systems=1 ongui=0\s*$' | Select-Object -Last 1 -ExpandProperty Line
-if (-not $playerBounds -or -not $hudValidation) { throw "Missing player bounds or HUD validation. See $buildLog" }
-Write-Host $playerBounds
-Write-Host $hudValidation
-Write-Host "Profile APK $apk"
+    $buildLog = Join-Path $runDir 'android-build.log'
+    $apk = Join-Path $project 'Builds\RealGroundCricket3D-profile.apk'
+    $buildArgs = @(
+        '-batchmode', '-quit', '-buildTarget', 'Android', '-projectPath', ('"' + $project + '"'),
+        # Avoid concurrent native mesh unwrap jobs while the stadium FBX imports.
+        '-job-worker-count', '1',
+        '-executeMethod', 'RealGroundCricket.Editor.AndroidBuild.Build', '-profileDevice',
+        '-logFile', ('"' + $buildLog + '"')
+    )
+    Invoke-UnityBatch -Stage 'Android build' -Arguments $buildArgs -LogPath $buildLog -Timeout ([TimeSpan]::FromMinutes(60))
+    if (-not (Test-Path -LiteralPath $buildLog -PathType Leaf)) { throw "Android build produced no log at $buildLog" }
+    $geometry = Select-String -LiteralPath $buildLog -Pattern '^RGC_GEOMETRY\s+stadium_imported_triangles=\d+' | Select-Object -Last 1 -ExpandProperty Line
+    $apkRecord = Select-String -LiteralPath $buildLog -Pattern '^RGC_APK\s+file=.*\s+bytes=(\d+)\s*$' | Select-Object -Last 1
+    if (-not $geometry -or -not $apkRecord) { throw "Expected build records are missing. See $buildLog" }
+    $apkFile = Get-Item -LiteralPath $apk
+    if ($apkFile.Length -ne [long]$apkRecord.Matches[0].Groups[1].Value) { throw 'APK size differs from the build record.' }
+    Write-Host $geometry
+    Write-Host $apkRecord.Line
+    $playerGeometry = Select-String -LiteralPath $buildLog -Pattern '^RGC_PLAYER_GEOMETRY .+' | Select-Object -Last 1 -ExpandProperty Line
+    if ($playerGeometry -notmatch '\bhumanoid_valid=True\b.*\bmapped_bones=(1[5-9]|[2-9][0-9])\b') {
+        throw "The batting and bowling humanoid did not pass import. See $buildLog"
+    }
+    Write-Host $playerGeometry
+    $playerBounds = Select-String -LiteralPath $buildLog -Pattern '^RGC_PLAYER_BOUNDS .+' | Select-Object -Last 1 -ExpandProperty Line
+    $hudValidation = Select-String -LiteralPath $buildLog -Pattern '^RGC_HUD_VALIDATION broadcasts=1 canvases=1 cameras=1 input_systems=1 ongui=0\s*$' | Select-Object -Last 1 -ExpandProperty Line
+    if (-not $playerBounds -or -not $hudValidation) { throw "Missing player bounds or HUD validation. See $buildLog" }
+    Write-Host $playerBounds
+    Write-Host $hudValidation
+    Write-Host "Profile APK $apk"
+}
 
 $adbPathList = @(& $adb devices -l)
 if ($LASTEXITCODE -ne 0) { throw 'ADB could not list devices.' }
@@ -182,14 +203,53 @@ function Save-DeviceScreenshot([string]$Name) {
 
 $pidPattern = (($gamePid -split '\s+' | Where-Object { $_ -match '^\d+$' }) -join '|')
 if (-not $pidPattern) { throw "Unable to identify the game process. See $logcat" }
-$crashes = Get-Content -LiteralPath $logcat | Where-Object { $_ -match "\s(?:$pidPattern)\s+\d+\s+[EF]\s+AndroidRuntime\s*:\s*(?:FATAL EXCEPTION|Process:)" -or $_ -match "AndroidRuntime\s*:\s*Process:\s*com\.drygonkiller\.realgroundcricket3d(?:,|\s|$)" }
+$packagePattern = [regex]::Escape($package)
+$crashes = Get-Content -LiteralPath $logcat | Where-Object { $_ -match "\s(?:$pidPattern)\s+\d+\s+[EF]\s+AndroidRuntime\s*:\s*(?:FATAL EXCEPTION|Process:)" -or $_ -match "AndroidRuntime\s*:\s*Process:\s*$packagePattern(?:,|\s|$)" }
 if ($crashes) { $crashes | Write-Host; throw "Logcat contains a crash record for the app. See $logcat" }
 Write-Host "Launch verified at the five-second check. Crash review log $logcat"
+if ($TextIsolation) {
+    $observations = @()
+    $checks = 'baseline TMP','production canvas','production camera setup','production render scale','default TMP material','production legacy label'
+    for ($i=0; $i -lt $checks.Count; $i++) {
+        $step = $i+1
+        if ($i -gt 0) { [void](Read-Host "Tap the phone once to advance to step $step, then press Enter here") }
+        Save-DeviceScreenshot ("text-step-{0:D2}" -f $step)
+        $state = Read-Host "Step $step $($checks[$i]) - enter clean, doubled, or unreadable"
+        while ($state -notin 'clean','doubled','unreadable') { $state = Read-Host 'Enter clean, doubled, or unreadable' }
+        $observations += "$step $($checks[$i]) $state"
+    }
+    $isolationLog = Join-Path $runDir 'text-isolation-logcat.txt'
+    & $adb @adbTarget logcat -d -v threadtime -T $launchTime -s Unity | Set-Content -LiteralPath $isolationLog
+    if ($LASTEXITCODE -ne 0) { throw "Could not read HUD isolation logs. See $isolationLog" }
+    $observations | Set-Content -LiteralPath (Join-Path $runDir 'text-isolation-observations.txt')
+    $steps = @(Select-String -LiteralPath $isolationLog -Pattern 'RGC_TEXT_ISOLATION step=[1-6] ')
+    if ($steps.Count -ne 6) { throw "Expected six isolation steps. Compare the actual logs and captures in $runDir" }
+    $observations | Write-Host
+    return
+}
 [void](Read-Host 'Leave the main menu visible on the phone, then press Enter for its screenshot')
 Save-DeviceScreenshot 'main-menu'
 [void](Read-Host 'Open Nets. When the Nets batting HUD and pitch are visible, press Enter for the screenshot')
 Save-DeviceScreenshot 'nets-batting'
-Write-Host 'Exit Nets. Use touch only and win the toss in two T5 matches. Choose Bat first once and Bowl first once.'
+[void](Read-Host 'In Nets, perform exactly 50 rapid single flicks, one per released ball. Wait for ball 50 to finish, stay in Nets and press Enter here')
+$swipeLog = Join-Path $runDir 'nets-swipe-logcat.txt'
+& $adb @adbTarget logcat -d -v threadtime -T $launchTime -s Unity | Set-Content -LiteralPath $swipeLog
+if ($LASTEXITCODE -ne 0) { throw "Could not read Nets swipe logcat. See $swipeLog" }
+$latched = @(Select-String -LiteralPath $swipeLog -Pattern 'RGC_SWIPE session=')
+$consumed = @(Select-String -LiteralPath $swipeLog -Pattern 'RGC_SWIPE_CONSUMED session=')
+$unmatched = @($latched | Where-Object {
+    $key = [regex]::Match($_.Line,'session=\d+ delivery=\d+').Value
+    -not $key -or -not ($consumed.Line -match ([regex]::Escape($key) + '\b'))
+})
+$swipeSummary = "owner_attempts=50 latch_events=$($latched.Count) consumed_events=$($consumed.Count) unmatched=$($unmatched.Count)"
+$swipeSummary | Set-Content -LiteralPath (Join-Path $runDir 'nets-swipe-count.txt')
+Write-Host $swipeSummary
+if ($latched.Count -ne 50 -or $consumed.Count -ne 50 -or $unmatched.Count) {
+    Write-Warning 'The Nets sample needs review. Both match results will still be captured.'
+}
+Write-Host 'Exit Nets. Use touch only and win the toss in two T5 matches. Choose Bat first once and Bowl first once. Leave the first opening unskipped and skip the second.'
+[void](Read-Host 'Start the first match. Press Enter while the stadium camera is panning for the screenshot')
+Save-DeviceScreenshot 'opening-mid-pan'
 [void](Read-Host 'During match batting, with the batting HUD and pitch visible, press Enter for the screenshot')
 Save-DeviceScreenshot 'match-batting'
 [void](Read-Host 'While bowling, select an over and leave the pitch aiming view open. Press Enter for the screenshot')
@@ -210,5 +270,7 @@ if (-not $batFirst -or -not $bowlFirst) {
     throw "Missing a T5 record for one of the two toss choices on the SM-A253C. See $chaseLog"
 }
 @($batFirst,$bowlFirst) | Set-Content -LiteralPath (Join-Path $runDir 'm2-match-performance.txt')
+Select-String -LiteralPath $chaseLog -Pattern 'RGC_(OPENING|BATTING)\b.+' |
+    ForEach-Object { $_.Matches[0].Value } | Set-Content -LiteralPath (Join-Path $runDir 'opening-and-batting.txt')
 $batFirst
 $bowlFirst

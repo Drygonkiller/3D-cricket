@@ -10,13 +10,42 @@ namespace RealGroundCricket.MatchLogic
 
     public static class Normal
     {
-        public const int PerfectMs = 40;
-        public const int GoodMs = 90;
-        public const int ContactMs = 112;
+        public const int PerfectMs = 80;
+        public const int GoodMs = 180;
+        public const int ContactMs = 300;
+        public const double SwipeBufferSeconds = .150;
         public const float MinimumSwipe = .035f;
         public const float FullPowerPerSecond = 2.2f;
         public const float RunSeconds = 2.7f;
         public const float FielderSpeed = 6.8f;
+    }
+
+    public struct BattingInput
+    {
+        private Swipe buffered;
+        private double captured;
+        private bool pending;
+        public bool Consumed { get; private set; }
+
+        public bool Offer(Swipe swipe,double at)
+        {
+            if (Consumed || pending && at - captured <= Normal.SwipeBufferSeconds) return false;
+            buffered = swipe;
+            captured = at;
+            pending = true;
+            return true;
+        }
+
+        public bool TryConsume(double now, out Swipe swipe, out double at)
+        {
+            swipe = buffered;
+            at = captured;
+            if (!pending || Consumed) return false;
+            pending = false;
+            if (now - captured > Normal.SwipeBufferSeconds) return false;
+            Consumed = true;
+            return true;
+        }
     }
 
     public readonly struct Swipe
@@ -109,6 +138,21 @@ namespace RealGroundCricket.MatchLogic
         { BatRuns = batRuns; Extra = extra; Wicket = wicket; Boundary = boundary; AttemptedRuns = attemptedRuns; }
     }
 
+    public struct BattingSpread
+    {
+        public int Total, Dots, OneOrTwo, Boundaries, Wickets;
+
+        public void Add(ScoreBall score)
+        {
+            if (!score.Legal) return;
+            Total++;
+            if (score.Wicket != Dismissal.None) Wickets++;
+            else if (score.Boundary > 0) Boundaries++;
+            else if (score.BatRuns == 0) Dots++;
+            else if (score.BatRuns <= 2) OneOrTwo++;
+        }
+    }
+
     public sealed class Resolution
     {
         public ScoreBall Score { get; }
@@ -119,20 +163,22 @@ namespace RealGroundCricket.MatchLogic
         public V FieldingPoint { get; }
         public float FieldingSeconds { get; }
         public float Duration { get; }
+        public bool Edge { get; }
 
         internal Resolution(ScoreBall score, Stroke stroke, IReadOnlyList<Ball> path = null, int chaser = -1,
-            float angle = 0, V point = default, float fieldingSeconds = 0, float duration = 0)
+            float angle = 0, V point = default, float fieldingSeconds = 0, float duration = 0, bool edge = false)
         {
             Score = score; Stroke = stroke; AfterBat = path ?? Array.Empty<Ball>();
             Chaser = chaser; Angle = angle; FieldingPoint = point; FieldingSeconds = fieldingSeconds;
             Duration = duration;
+            Edge = edge;
         }
     }
 
     public static class Batting
     {
         public static Resolution Resolve(PitchFlight flight, Swipe swipe, bool freeHit = false, int runsNeeded = int.MaxValue,
-            FieldPreset preset = FieldPreset.Powerplay)
+            FieldPreset preset = FieldPreset.Powerplay, bool playerBatting = false)
         {
             var stroke = Stroke.Read(swipe);
             V contact = flight.AtBat.Position;
@@ -162,12 +208,29 @@ namespace RealGroundCricket.MatchLogic
             float speed = (10 + 32 * stroke.Power) * quality * (suitable ? 1 : .84f);
             float elevation = stroke.Lofted ? (mistimed ? 54 : 31 + 7 * stroke.Power) :
                 (mistimed ? 8 : 2 + 2 * stroke.Power);
+            bool loftedContact = stroke.Lofted;
+            if (playerBatting && !edge && stroke.Shot != Shot.Defence)
+            {
+                // Only committed lofts carry high. Other swings keep a low strike through the field.
+                loftedContact = stroke.Lofted && !mistimed && stroke.Power >= (stroke.Timing == Timing.Perfect ? .62f : .78f);
+                if (!loftedContact)
+                {
+                    elevation = mistimed ? 5 : 8;
+                    speed *= 1.08f;
+                }
+                else if (stroke.Timing == Timing.Good) elevation = 22;
+            }
             if (stroke.Shot == Shot.Defence) { speed = 2 + 5 * stroke.Power; elevation = 0; }
-            if (edge) { speed = 8 + 4 * stroke.Power; elevation = 20; }
+            if (edge)
+            {
+                speed = 8 + 4 * stroke.Power;
+                elevation = playerBatting ? (stroke.Power >= .84f ? 7 : -12) : 20;
+            }
             var horizontal = DirectionVector(angle);
             float pitch = elevation * MathF.PI / 180;
             var velocity = horizontal * (MathF.Cos(pitch) * speed) + new V(0, MathF.Sin(pitch) * speed, 0);
-            return Field(new Ball(contact, velocity), stroke, extra, protectedBall, angle, edge, runsNeeded, Fields.Positions(preset));
+            return Field(new Ball(contact, velocity), stroke, extra, protectedBall, angle, edge,
+                runsNeeded, Fields.Positions(preset),loftedContact,playerBatting);
         }
 
         private static bool IsSuitable(Delivery delivery, Shot shot)
@@ -187,7 +250,7 @@ namespace RealGroundCricket.MatchLogic
         { float r = angle * MathF.PI / 180; return new V(MathF.Sin(r), 0, -MathF.Cos(r)); }
 
         private static Resolution Field(Ball ball, Stroke stroke, Extra extra, bool protectedBall, float angle, bool edge,
-            int runsNeeded, IReadOnlyList<Fielder> fielders)
+            int runsNeeded, IReadOnlyList<Fielder> fielders, bool loftedContact, bool playerBatting)
         {
             var path = new List<Ball>(480) { ball };
             for (int i = 1; i <= 2400; i++)
@@ -199,37 +262,41 @@ namespace RealGroundCricket.MatchLogic
                 {
                     int boundary = ball.Bounces == 0 ? 6 : 4;
                     return new Resolution(new ScoreBall(boundary, extra, boundary: boundary), stroke, path,
-                        angle: angle, duration: time);
+                        angle: angle, duration: time, edge: edge);
                 }
 
                 if (i % 4 != 0 || time < .33f || ball.Position.Y > 2.15f) continue;
                 int fielder = Closest(ball.Position, out float distance, fielders);
                 float reaction = fielder == fielders.Count - 1 && edge ? .13f : .42f;
                 if (distance > MathF.Max(0, time - reaction) * Normal.FielderSpeed + .55f) continue;
-                bool catchable = ball.Bounces == 0 && (stroke.Lofted || edge) &&
+                bool catchable = ball.Bounces == 0 && (loftedContact || edge) &&
+                    (!playerBatting || edge || stroke.Timing == Timing.Good) &&
                     (edge || ball.Velocity.Y < 0);
                 if (catchable && !protectedBall)
                     return new Resolution(new ScoreBall(extra: extra, wicket: Dismissal.Caught), stroke,
-                        path, fielder, angle, ball.Position, time, time);
+                        path, fielder, angle, ball.Position, time, time, edge);
 
                 float returnSeconds = time + .46f + MathF.Min(
                     (ball.Position.Flat - new V(0, 0, Ground.Stumps)).Length,
                     (ball.Position.Flat - new V(0, 0, -Ground.Stumps)).Length) / 24;
-                int runs = Math.Clamp((int)(returnSeconds / Normal.RunSeconds), 0, 3);
-                float overrun = returnSeconds - runs * Normal.RunSeconds;
+                float start = playerBatting && !edge && stroke.Shot != Shot.Defence && stroke.Timing <= Timing.Good ? .60f : 0;
+                float available = returnSeconds + start;
+                int runs = Math.Clamp((int)(available / Normal.RunSeconds), 0, 3);
+                float overrun = available - runs * Normal.RunSeconds;
                 bool runOut = (runs == 1 || runs == 2) && overrun > Normal.RunSeconds - .53f &&
-                    stroke.Timing != Timing.Perfect && stroke.Power > .66f;
+                    stroke.Timing != Timing.Perfect && stroke.Power > (playerBatting ? .9f : .66f);
                 int winningRuns = Math.Max(0, runsNeeded - (extra == Extra.NoBall ? 1 : 0));
                 if (runs >= winningRuns) { runs = winningRuns; runOut = false; }
                 int attempted = runs + (runOut ? 1 : 0);
                 return new Resolution(new ScoreBall(runs, extra, runOut ? Dismissal.RunOut : Dismissal.None,
                     attemptedRuns: attempted), stroke, path, fielder, angle, ball.Position, time,
-                    MathF.Max(time, MathF.Max(attempted * Normal.RunSeconds, returnSeconds)));
+                    MathF.Max(time, MathF.Max(attempted * Normal.RunSeconds, returnSeconds)),edge);
             }
-            return new Resolution(new ScoreBall(3, extra, attemptedRuns: 3), stroke, path, angle: angle, duration: 10);
+            return new Resolution(new ScoreBall(3, extra, attemptedRuns: 3), stroke, path, angle: angle, duration: 10, edge: edge);
         }
 
         public static int Closest(V position, out float distance) => Closest(position, out distance, Powerplay.Positions);
+        public static int Closest(V position, FieldPreset field, out float distance) => Closest(position, out distance, Fields.Positions(field));
 
         private static int Closest(V position, out float distance, IReadOnlyList<Fielder> fielders)
         {

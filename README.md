@@ -2,7 +2,7 @@ Real Ground Cricket 3D — offline 3D cricket game (in development)
 
 ## Milestone 2
 
-Play both innings as Metro XI against Coastal XI in a five- or ten-over match. Pick the length and call the toss. The winner chooses which side bats first. Switch the result charts between the two innings. Nets repeats batting deliveries indefinitely for practice. The intended release platform is Android in landscape orientation.
+Play both innings as Metro XI against Coastal XI in a five- or ten-over match. Pick the length and start the broadcast opening. Call the toss at the pitch, then choose which side bats first if you win. The opening can be skipped while keeping the toss and bowling choices. Switch the result charts between the two innings. Nets repeats batting deliveries indefinitely for practice. The intended release platform is Android in landscape orientation.
 
 | Swipe | Stroke |
 | --- | --- |
@@ -15,7 +15,7 @@ Play both innings as Metro XI against Coastal XI in a five- or ten-over match. P
 | Near-horizontal | Glance |
 | Above the horizontal | Loft the selected stroke |
 
-A faster swipe produces more power. Release the swipe as the ball reaches the contact plane. In the timing meter, green is perfect and amber is good. Waiting through the window leaves the ball.
+A faster swipe produces more power. The swing starts as the gesture crosses the swipe threshold. Aim to cross it as the ball reaches the crease. Perfect is within ±80 ms, Good within ±180 ms, and Early or Late extends to ±300 ms. Tap to leave the ball. The score bug shows the timing grade and ball count after each delivery.
 
 ### Bowling controls
 
@@ -59,10 +59,12 @@ In Unity, run **Window → General → Test Runner → EditMode → Run All**. F
   -testPlatform EditMode -testResults EditModeResults.xml -logFile editmode.log
 ```
 
-`Assets/MatchLogic` is a standalone C# assembly. The delivery CSV keeps batting input, seed, free-hit state, target context, field and the delivery parameters. To reproduce an AI delivery, use `Delivery.FromSeed` with the recorded seed and middle-over spin selection. For player bowling, use `PlayerBowling.Release` with the seed, recorded aim and release error, and the selected bowler. Then pass the flight from `BallPhysics.Bowl`, recorded swipe, field and match context to `Batting.Resolve`.
+`Assets/MatchLogic` is a standalone C# assembly. The delivery CSV keeps batting input, seed, free-hit state, target context, field and the delivery parameters. To reproduce an AI delivery, use `Delivery.FromSeed` with the recorded seed and middle-over spin selection. For player bowling, use `PlayerBowling.Release` with the seed, recorded aim and release error, and the selected bowler. Then pass the flight from `BallPhysics.Bowl`, recorded swipe, field and match context to `Batting.Resolve`. Set `playerBatting: true` for `NETS` and `METRO` records to match the default player contact tuning.
 
 ## Physical Android acceptance
 
-Run [Logs/Retry-DeviceTest.ps1](Logs/Retry-DeviceTest.ps1) from Administrator PowerShell after activating Unity and authorizing the Samsung SM-A253C over USB. It runs the EditMode suite, builds the profile APK, installs it with `adb install -r`, and captures the launch. Win the toss in two complete T5 matches and choose Bat first in one and Bowl first in the other. Use touch only. Check the menus for ghost text, both sets of result charts, and the imported character poses. Press Enter at the script prompt once both matches finish. It saves the `RGC_DEVICE` data in the desktop run folder.
+Run `./Logs/Retry-DeviceTest.ps1 -TextIsolation` first from Administrator PowerShell to collect the six text comparisons in a separate scratch APK. On each step, compare the same words and record whether their glyphs are clean or doubled. Return the screenshots and observations so the first change that reproduces the symptom can be identified.
+
+Run [Logs/Retry-DeviceTest.ps1](Logs/Retry-DeviceTest.ps1) without arguments after activating Unity and authorizing the Samsung SM-A253C over USB. It runs EditMode, builds the profile APK, and installs it with `adb install -r`. Follow the prompts for the menu, opening, Nets, match batting and bowling captures. In Nets, make one quick flick per delivery across 50 balls. Win the toss in two complete T5 matches, choosing Bat first in one and Bowl first in the other. Use touch only and exercise the full opening and the skip path once each. The script saves swipe counts, both performance records, and opening and batting telemetry in the desktop run folder.
 
 Record the phone model and RAM, APK bytes, frame rate and p99 frame time, plus peak visible triangles and draw calls. Treat a report with invalid rendering counters as insufficient for the rendering budgets. See [DEVICE-TEST-REPORT.md](DEVICE-TEST-REPORT.md) for the recorded desktop results and current retest status.

@@ -1,5 +1,38 @@
 # Real Ground Cricket 3D — Device Test Report
 
+## December 1, 2026 (JST) — M2.2 offline checks and phone acceptance
+
+| Check | Result |
+| --- | --- |
+| Starting commit | `ef5f0c23bd1ff15d44fec0f3fb239a3976267b13` on `main`. |
+| Humanoid mapping | M2.1 used exact display-name matching and omitted Unity's canonical `LeftUpperLeg` slot. The importer now matches normalized names while preserving Unity's canonical human names and the original FBX names. It checks both leg chains and horizontal T-pose arms, reports `mapped_bones` and fails a player build when the avatar is invalid. Blender 4.5.17 LTS reimported 17 bones and verified both chains and the T-pose arm positions. Actual Unity `humanoid_valid=True` is pending. |
+| Text isolation | No cause established. The scratch APK runs one camera and one text widget per step. It compares plain TMP, the production canvas, production camera settings, the production render scale, default TMP material and the legacy production font path. The production camera has no stack, post-processing or antialiasing enabled. It logs each configuration and collects a PNG and owner observation per step. The production HUD rendering path remains as it was until the phone identifies the cause. |
+| Batting | Touches are polled in `Update` and latched at threshold crossing. A 150 ms handoff accepts one stroke per delivery. The analytic grade uses the scheduled contact time. Perfect is ±80 ms, Good ±180 ms and Early/Late extends to ±300 ms. The swing pose and whoosh start at the gesture, while thock or edge audio starts on contact. The result and grade appear with a ball count. |
+| Default batting simulation | `RGC_SIMULATION legal=3742 dots=1485 singles_doubles=1270 boundaries=694 wickets=143`. Of 4,096 seeded deliveries, 3,742 were legal. Dots 39.7%, singles/doubles 33.9%, boundaries 18.5%, wickets 3.8%. The remainder was triples. This is a modeled input distribution. Phone-match outcomes remain pending. |
+| Opening and ball presentation | Added the skippable pan, match card, pitch toss, XI lineups, walkout and hush. It reports both automatic time and elapsed time, which includes any paused choice. Added a larger visual ball, shadow blob, landing marker and 0.3 s trail. The procedural swing, keeper take/return and idle movement play in the match. Per-ball replays were removed for this milestone. |
+| Offline verification | 41 NUnit cases passed, including all 38 previous cases with their updated timing expectations, 50 buffered flicks, expiration/recovery and the outcome spread. All four assemblies compiled with Unity 6000.3.10f1 references. PowerShell syntax passed. Neither Unity Editor nor ADB was run for M2.2. |
+| Phone acceptance | Pending the owner's Administrator PowerShell runs. There is no M2.2 APK size, screenshot, confirmed doubling step, measured opening time, physical swipe count, motion verdict or T5 performance line for this revision. |
+
+Run `Logs/Retry-DeviceTest.ps1 -TextIsolation` for the independent scratch app. Re-run without arguments for EditMode, the profile build, update install, the five requested screenshots, the 50-flick Nets log, and both T5 `RGC_DEVICE` records. Return both run folders and the owner observations before recording a text root cause or claiming phone acceptance.
+
+### Praveen's playing verdict:
+
+
+## December 1, 2026 (JST) — M2.1 desktop build and initial phone feedback
+
+| Check | Observed result |
+| --- | --- |
+| Desktop run | `Logs/desktop-device-20261201-182542`, Unity `6000.3.10f1`. |
+| Unity EditMode | 38 total, 38 passed, 0 failed. |
+| Android profile APK | `RGC_APK file=Builds/RealGroundCricket3D-profile.apk bytes=56686778`. |
+| Player and HUD | `RGC_PLAYER_BOUNDS height_m=1.826 feet_y_m=0.025 file_scale=0.01`. `RGC_PLAYER_GEOMETRY fielder_triangles=3176 batter_triangles=4488 humanoid_valid=False`. Rig import reported `LeftUpperLeg` missing. `RGC_HUD_VALIDATION broadcasts=1 canvases=1 cameras=1 input_systems=1 ongui=0`. |
+| Device evidence | Owner reported playing the installed build. The retained desktop run contains a launch log, with no completed screenshot set or T5 performance records. |
+
+### Praveen's playing verdict:
+
+“No controller, no good opening scenes, it does not feel like cricket.” The owner described repeated dot balls, a static batsman, very little player movement, no opening, and doubled text.
+
+
 ## December 1, 2026 (JST) — M2.1 checks and pending phone retest
 
 - **Starting commit** `56869a7ef5fc5b0cc78007b7eb575e6fa6c38653`. Changes are limited to player import, broadcast framing, HUD rendering and the checks for those defects.

@@ -6,19 +6,33 @@ namespace RealGroundCricket.Presentation
 {
     internal sealed class GroundSound
     {
-        private readonly AudioSource effects;
-        private readonly AudioClip hit, cheer, appeal;
+        private readonly AudioSource ambient, effects;
+        private readonly AudioClip hit, edge, whoosh, cheer, appeal;
+        public bool Muted { get; private set; }
         private const int Rate = 22050;
 
         public GroundSound(GameObject host)
         {
-            var ambient = host.AddComponent<AudioSource>();
+            ambient = host.AddComponent<AudioSource>();
             ambient.clip = Synth("Crowd ambience",6,0); ambient.loop = true; ambient.volume = .35f; ambient.Play();
             effects = host.AddComponent<AudioSource>(); effects.volume = .49f;
             hit = Synth("Bat face crack",.19f,1); cheer = Synth("Crowd swell",2.3f,2); appeal = Synth("Appeal",.78f,3);
+            whoosh = Synth("Bat swing",.15f,4);
+            edge = Synth("Bat edge",.10f,5);
+            SetMuted(PlayerPrefs.GetInt("rgc.mute",0) != 0);
         }
 
-        public void PlayHit() => effects.PlayOneShot(hit);
+        public void PlayHit(bool edged) => effects.PlayOneShot(edged ? edge : hit);
+        public void Whoosh(RealGroundCricket.MatchLogic.Timing timing) => effects.PlayOneShot(whoosh,
+            timing == RealGroundCricket.MatchLogic.Timing.Early ? .55f : 1);
+        public void Hush(bool hush) => ambient.volume = hush ? .07f : .35f;
+        public void ToggleMute()
+        {
+            SetMuted(!Muted);
+            PlayerPrefs.SetInt("rgc.mute",Muted ? 1 : 0);
+        }
+
+        private void SetMuted(bool mute) { Muted = mute; ambient.mute = effects.mute = mute; }
         public void Swell(bool lbw) { effects.PlayOneShot(cheer); if (lbw) effects.PlayOneShot(appeal,.72f); }
 
         private static AudioClip Synth(string name,float seconds,int type)
@@ -42,6 +56,12 @@ namespace RealGroundCricket.Presentation
                     case 2:
                         float envelope = Mathf.Min(1,t*14) * Mathf.Max(0,1-t/seconds);
                         data[i] = (low*.8f + smoother + Mathf.Sin(t*2034)*.025f)*envelope;
+                        break;
+                    case 4:
+                        data[i] = (white-low) * Mathf.Sin(t*Mathf.PI/seconds) * .34f;
+                        break;
+                    case 5:
+                        data[i] = (.60f*Mathf.Sin(3170*t*Mathf.PI*2)+.40f*white)*Mathf.Exp(-t*85);
                         break;
                     default:
                         float cycle = Mathf.Repeat((183*t-21*t*t),1);

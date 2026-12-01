@@ -30,8 +30,9 @@ namespace RealGroundCricket.Presentation
         private AnimationClipPlayable[] bases;
         private AnimationMixerPlayable mixer;
         private readonly float rightSide, leftSide;
-        private bool staticIdle;
         private bool hiddenInBattingView;
+        private bool proceduralIdle;
+        public Vector3 Position => root.position;
 
         public PlayerRig(GameObject prefab, string label, Material material, bool batter, AnimationClip[] clips)
         {
@@ -132,11 +133,9 @@ namespace RealGroundCricket.Presentation
             root.position = position;
             var level = Vector3.ProjectOnPlane(look,Vector3.up);
             if (level.sqrMagnitude > .001f) root.rotation = Quaternion.LookRotation(level);
-            bool idle = pose == Pose.Idle && !batter && !graph.IsValid();
-            if (idle && staticIdle) return;
-            staticIdle = idle;
             if (graph.IsValid() && (pose == Pose.Idle || pose == Pose.Run || pose == Pose.Celebrate))
             {
+                proceduralIdle = false;
                 ResetBones(restPositions, restRotations);
                 int index = pose == Pose.Idle ? 0 : pose == Pose.Run ? 1 : 2;
                 for (int i = 0; i < bases.Length; i++) mixer.SetInputWeight(i, i == index ? 1 : 0);
@@ -145,14 +144,16 @@ namespace RealGroundCricket.Presentation
                 if (level.sqrMagnitude > .001f) root.rotation = Quaternion.LookRotation(level);
                 return;
             }
-            ResetBones(neutralPositions, neutralRotations);
+            if (pose != Pose.Idle || !proceduralIdle) ResetBones(neutralPositions, neutralRotations);
+            proceduralIdle = pose == Pose.Idle;
             float stride = Mathf.Sin(t * (pose == Pose.Walk ? 6 : 12));
             switch (pose)
             {
                 case Pose.Run: case Pose.Walk:
                     Leg(35 * stride, -35 * stride); Arms(-31*stride,31*stride,8); Rotate(2,12,0,0); break;
                 case Pose.Guard:
-                    Arms(-30,-42,13); Rotate(6, -18+10*Mathf.Sin(t*5),0,0); Rotate(2,11,-18,0); Leg(-10,-6); break;
+                    float tap = Mathf.Pow(Mathf.Max(0,Mathf.Cos(t*7)),4);
+                    Arms(-30,-42,13); Rotate(6,-18+21*tap,0,0); Rotate(2,11,-18,2*Mathf.Sin(t*4)); Leg(-10,-6); break;
                 case Pose.Backlift:
                     Arms(77,51,13); Rotate(6,-52,0,0); Rotate(2,12,-31,0); Leg(-13,-7); break;
                 case Pose.Leave:
@@ -168,8 +169,9 @@ namespace RealGroundCricket.Presentation
                     Rotate(2,20-18*p,Mathf.Lerp(-40,angle,p),-8*p); Arms(arc,arc+22,loft ? 29 : 8);
                     Rotate(6,Mathf.Lerp(-60,-6,p),-angle*.35f,0); Leg(-20,9); break;
                 case Pose.Take: case Pose.PickUp:
-                    MoveHips(Vector3.down * (pose == Pose.Take ? .30f : .42f));
-                    Leg(-45,-38); Rotate(12,68,0,0); Rotate(15,68,0,0); Arms(-57,-57,9); break;
+                    MoveHips(Vector3.down * (pose == Pose.Take ? .29f + .028f*Mathf.Sin(t*5) : .42f));
+                    Leg(-45,-38); Rotate(12,68,0,0); Rotate(15,68,0,0);
+                    Arms(-57+8*Mathf.Sin(t*6),-57+8*Mathf.Sin(t*6),9); break;
                 case Pose.Throw: Arms(Mathf.Lerp(-170,20,t),-35,19); Rotate(2,18,35*(1-t),0); break;
                 case Pose.Catch: Arms(-148,-148,8); Rotate(6,-24,0,0); Rotate(9,-24,0,0); break;
                 case Pose.Appeal: case Pose.Six: case Pose.Celebrate: Arms(-179,-179,6); break;
@@ -177,7 +179,12 @@ namespace RealGroundCricket.Presentation
                 case Pose.Wide: Arms(0,0,90); break;
                 case Pose.NoBall: Arms(0,0,90); Rotate(8,0,0,0); break;
                 case Pose.Four: Rotate(5,-38,0,rightSide * 52 * Mathf.Sin(t*6)); break;
-                default: if (batter) Arms(-12,-10,9); break;
+                default:
+                    float ready = Mathf.Sin(t*3+rightSide);
+                    Rotate(2,2.3f*ready,5*ready,2*ready);
+                    Rotate(4,0,7*Mathf.Sin(t*2),0);
+                    Arms((batter ? -12 : -4)+5*ready,(batter ? -10 : -5)-5*ready,9);
+                    break;
             }
         }
 

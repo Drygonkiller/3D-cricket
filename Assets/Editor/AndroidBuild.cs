@@ -120,6 +120,7 @@ namespace RealGroundCricket.Editor
             camera.allowHDR = false; camera.allowMSAA = false;
             var controller = new GameObject("Cricket Broadcast",typeof(Broadcast)).GetComponent<Broadcast>();
             controller.television = camera; controller.bigScreen = score; controller.litShader = Shader.Find("Universal Render Pipeline/Lit");
+            controller.unlitShader = Shader.Find("Universal Render Pipeline/Unlit");
             controller.playerModel = LoadPlayer(out float height);
             controller.playerHeight = height;
             controller.mixamoBases = new[] { FindClip("Idle"), FindClip("Run"), FindClip("Celebrate") };
@@ -152,7 +153,7 @@ namespace RealGroundCricket.Editor
             return settings;
         }
 
-        private static void SetupPipeline()
+        internal static UniversalRenderPipelineAsset SetupPipeline()
         {
             string rendererPath = Output + "/Renderer.asset";
             var renderer = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(rendererPath);
@@ -174,6 +175,7 @@ namespace RealGroundCricket.Editor
             EditorUtility.SetDirty(pipeline);
             GraphicsSettings.defaultRenderPipeline = pipeline;
             QualitySettings.renderPipeline = null;
+            return pipeline;
         }
 
         private static Material ResolveMaterial(string name)
@@ -230,18 +232,39 @@ namespace RealGroundCricket.Editor
                 importer.globalScale = 1;
                 importer.SaveAndReimport();
             }
+            var currentAvatar = AssetDatabase.LoadAllAssetsAtPath(path).OfType<Avatar>().FirstOrDefault();
+            var imported = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            var bones = imported.GetComponentsInChildren<Transform>(true)
+                .ToDictionary(bone => bone.name.Replace(" ", ""), StringComparer.Ordinal);
+            foreach (string side in new[] { "Left", "Right" })
+            {
+                Transform upper = bones[side + "UpperLeg"], lower = bones[side + "LowerLeg"], foot = bones[side + "Foot"];
+                if (upper.parent != bones["Hips"] || lower.parent != upper || foot.parent != lower)
+                    throw new BuildFailedException(side + " leg must be parented Hips / Upper Leg / Lower Leg / Foot.");
+                var shoulder = bones[side + "UpperArm"].position;
+                var elbow = bones[side + "LowerArm"].position;
+                if (Mathf.Abs(elbow.y - shoulder.y) > .05f || Mathf.Abs(elbow.x - shoulder.x) < .20f)
+                    throw new BuildFailedException(side + " arm is not in the expected T-pose.");
+            }
+            var mapping = HumanTrait.BoneName.Where(name => bones.ContainsKey(name.Replace(" ", "")))
+                .Select(name => new HumanBone
+                {
+                    humanName = name, boneName = bones[name.Replace(" ", "")].name,
+                    limit = new HumanLimit { useDefaultValues = true }
+                }).ToArray();
+            if (mapping.Length < 15)
+                throw new BuildFailedException($"Cricket avatar only maps {mapping.Length} humanoid bones.");
+            var existing = importer.humanDescription.human;
+            bool mappingChanged = existing == null || existing.Length != mapping.Length || mapping.Any(goal =>
+                !existing.Any(have => have.humanName == goal.humanName && have.boneName == goal.boneName));
             if (importer.animationType != ModelImporterAnimationType.Human || importer.optimizeGameObjects ||
                 importer.avatarSetup != ModelImporterAvatarSetup.CreateFromThisModel ||
-                importer.materialImportMode != ModelImporterMaterialImportMode.None || importer.importAnimation || scaleChanged)
+                importer.materialImportMode != ModelImporterMaterialImportMode.None || importer.importAnimation || scaleChanged ||
+                mappingChanged || !currentAvatar || !currentAvatar.isValid || !currentAvatar.isHuman)
             {
-                var imported = AssetDatabase.LoadAssetAtPath<GameObject>(path);
                 var transforms = imported.GetComponentsInChildren<Transform>(true);
-                var names = transforms.Select(bone => bone.name).ToHashSet();
                 var description = importer.humanDescription;
-                description.human = HumanTrait.BoneName.Where(names.Contains).Select(name => new HumanBone
-                {
-                    humanName = name, boneName = name, limit = new HumanLimit { useDefaultValues = true }
-                }).ToArray();
+                description.human = mapping;
                 description.skeleton = transforms.Select(bone => new SkeletonBone
                 {
                     name = bone.name, position = bone.localPosition, rotation = bone.localRotation, scale = bone.localScale
@@ -273,8 +296,8 @@ namespace RealGroundCricket.Editor
             Debug.Log(FormattableString.Invariant($"RGC_PLAYER_BOUNDS height_m={height:F3} feet_y_m={bounds.min.y:F3} file_scale={importer.fileScale:R}"));
             var animator = model.GetComponent<Animator>();
             bool valid = animator && animator.avatar && animator.avatar.isValid && animator.avatar.isHuman;
-            Debug.Log($"RGC_PLAYER_GEOMETRY fielder_triangles={body+cap} batter_triangles={body+kit} humanoid_valid={valid}");
-            if (!valid) Debug.LogWarning("The imported player avatar is invalid. Cricket poses can run, but Mixamo retargeting is unavailable.");
+            Debug.Log($"RGC_PLAYER_GEOMETRY fielder_triangles={body+cap} batter_triangles={body+kit} humanoid_valid={valid} mapped_bones={mapping.Length}");
+            if (!valid) throw new BuildFailedException("The shared batter and bowler require a valid humanoid avatar. Inspect the imported Rig configuration.");
             return model;
         }
 

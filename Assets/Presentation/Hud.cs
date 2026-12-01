@@ -26,6 +26,7 @@ namespace RealGroundCricket.Presentation
         private int usedLabels, usedFills, usedButtons;
         public Canvas hudCanvas;
         private RectTransform hudRoot, timingCursor;
+        private Image scorePulse;
         private Font hudFont;
         private Rect hudSafeArea;
         private Vector2Int hudScreen;
@@ -50,12 +51,15 @@ namespace RealGroundCricket.Presentation
                 hudDirty = false;
                 usedLabels = usedFills = usedButtons = 0;
                 timingCursor = null;
+                scorePulse = null;
                 aimMarker = null;
                 if (paceSlider) paceSlider.gameObject.SetActive(false);
                 float w = safe.width / ratio, h = safe.height / ratio;
                 switch (phase)
                 {
                     case Phase.Toss: ShowToss(w,h); break;
+                    case Phase.OpeningPan: case Phase.OpeningCard: case Phase.OpeningToss:
+                    case Phase.Lineups: case Phase.WalkOut: case Phase.Hush: ShowOpening(w,h); break;
                     case Phase.TossChoice: ShowTossChoice(w,h); break;
                     case Phase.Summary: ShowSummary(w,h); break;
                     case Phase.OverSelect: ShowOverSelection(w,h); break;
@@ -72,12 +76,13 @@ namespace RealGroundCricket.Presentation
             {
                 float progress = phase == Phase.RunUp
                     ? Mathf.Clamp01(timer / (RunUp + ReleaseTail))
-                    : Mathf.Clamp01(((timer * PitchRate - flight.ContactSeconds) * 1000 + Normal.ContactMs) / (2 * Normal.ContactMs));
+                    : Mathf.Clamp01((TimingError(Time.unscaledTimeAsDouble,contactAt) + Normal.ContactMs) / (2f * Normal.ContactMs));
                 var position = timingCursor.anchoredPosition;
                 position.x = timingStart + TimingWidth * progress - 2;
                 timingCursor.anchoredPosition = position;
             }
             if (aimMarker) MoveAimMarker();
+            if (scorePulse) scorePulse.color = new Color(Mint.r,Mint.g,Mint.b,.38f * Mathf.Exp(-4*timer));
         }
 
         private void InitializeHud()
@@ -96,15 +101,52 @@ namespace RealGroundCricket.Presentation
             Text(46,y+56,452,57,"Real Ground Cricket 3D",large,Ice);
             AddButton(new Rect(46,y+119,204,43),chosenOvers == 5 ? "T5 selected" : "T5",() => ChooseOvers(5));
             AddButton(new Rect(265,y+119,204,43),chosenOvers == 10 ? "T10 selected" : "T10",() => ChooseOvers(10));
-            Text(46,y+175,435,32,"Call the toss to start the match.",body,Dull);
-            AddButton(new Rect(46,y+219,204,52),"Heads",() => StartMatch(false));
-            AddButton(new Rect(265,y+219,204,52),"Tails",() => StartMatch(false,false));
+            Text(46,y+175,435,32,"At the ground, call the toss to decide who bats.",body,Dull);
+            AddButton(new Rect(46,y+219,204,52),"Start match",StartOpening);
+            AddButton(new Rect(265,y+219,204,52),sound.Muted ? "Sound off" : "Sound on",
+                () => { sound.ToggleMute(); hudDirty = true; });
             Fill(new Rect(46,y+293,422,1),Line);
             AddButton(new Rect(46,y+320,146,47),"Nets",() => StartMatch(true));
             Text(206,y+325,285,40,"Practise swipe batting",body,Dull);
         }
 
         private void ChooseOvers(int overs) { chosenOvers = overs; hudDirty = true; }
+
+        private void ShowOpening(float w,float h)
+        {
+            float x = (w-594)*.5f;
+            if (!openingSkipped && phase != Phase.OpeningToss)
+                AddButton(new Rect(w-151,22,127,45),"Skip opening",SkipOpening);
+            if (phase == Phase.OpeningPan) return;
+            if (phase == Phase.OpeningCard)
+            {
+                Panel(new Rect(x,h*.30f,594,167));
+                Text(x+24,h*.30f+28,530,28,$"T{chosenOvers}   /   REAL GROUND STADIUM",small,Mint);
+                Text(x+24,h*.30f+75,530,54,"METRO XI  v  COASTAL XI",large,Ice);
+            }
+            else if (phase == Phase.OpeningToss)
+            {
+                Panel(new Rect(x,h-177,594,151));
+                Text(x+24,h-169,530,44,"The toss",headline,Ice);
+                AddButton(new Rect(x+24,h-104,251,49),"Heads",() => StartMatch(false));
+                AddButton(new Rect(x+300,h-104,251,49),"Tails",() => StartMatch(false,false));
+            }
+            else if (phase == Phase.Lineups)
+            {
+                x = (w-676)*.5f;
+                Panel(new Rect(x,34,676,446));
+                Text(x+24,48,305,42,"METRO XI",headline,Mint);
+                Text(x+351,48,305,42,"COASTAL XI",headline,Amber);
+                for (int i = 0; i < Metro.Length; i++)
+                {
+                    Text(x+24,102+i*31,305,26,$"{i+1:00}  {Metro[i]}",body,Ice);
+                    Text(x+351,102+i*31,305,26,$"{i+1:00}  {Coastal[i]}",body,Ice);
+                }
+            }
+            else if (phase == Phase.WalkOut)
+                Text(46,h-91,605,55,match.IsBowling ? "Coastal XI openers walk out" : "Metro XI openers walk out",large,Ice);
+            else Text(46,h-91,605,55,"Ready for the first ball",headline,Ice);
+        }
 
         private void ShowTossChoice(float w,float h)
         {
@@ -165,12 +207,18 @@ namespace RealGroundCricket.Presentation
             if (phase == Phase.RunUp && bowling) ShowReleaseMeter(w,h);
             if (phase == Phase.Pitch && bowling)
                 Text(w-268,h-57,246,35,patternRead ? "BATTER READ THE PATTERN" : ReleaseLabel(PlayerBowling.Grade(releaseError.Value)),small,Amber);
-            if (phase == Phase.Replay || phase == Phase.Signal)
+            if (phase == Phase.Signal)
             {
                 float cx = (w-316)*.5f;
                 Panel(new Rect(cx,24,316,77));
                 Text(cx+16,30,284,35,announcement,headline,Amber);
-                if (phase == Phase.Replay) Text(cx+16,66,284,22,"SLOW-MOTION REPLAY",small,Ice);
+                var grade = outcome.Stroke.Timing;
+                string label = grade == Timing.Miss ? "TOO LATE" : grade.ToString().ToUpperInvariant();
+                Color color = grade == Timing.Perfect ? Mint : grade == Timing.Good ? Ice :
+                    grade == Timing.Miss ? new Color(1,.43f,.43f) : Amber;
+                Text(cx+16,66,284,22,$"{label}    /    BALL {innings.Records.Count}",small,color);
+                if (outcome.Score.BatRuns == 0 && outcome.Score.Extra == Extra.None && outcome.Score.Wicket == Dismissal.None)
+                    scorePulse = Fill(new Rect(x,y,438,3),Mint).GetComponent<Image>();
             }
             else if (innings.FreeHit) Text(w-138,22,118,31,"FREE HIT",headline,Amber);
         }

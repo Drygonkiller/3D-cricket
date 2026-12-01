@@ -19,7 +19,8 @@ namespace RealGroundCricket.Presentation
         public float playerHeight;
         public AnimationClip[] mixamoBases;
 
-        private enum Phase { Toss, TossChoice, Summary, OverSelect, Aim, WalkBack, RunUp, Pitch, Shot, Replay, Signal, Result }
+        private enum Phase { Toss, OpeningPan, OpeningCard, OpeningToss, TossChoice, Lineups, WalkOut, Hush,
+            Summary, OverSelect, Aim, WalkBack, RunUp, Pitch, Shot, Signal, Result }
         private static readonly Vector3 Striking = new Vector3(.29f, 0, Ground.Bat + .19f);
         private static readonly Vector3 RunningEnd = new Vector3(-.47f, 0, -8.83f);
         private static readonly Vector3 BowlingEnd = new Vector3(-.34f, 0, -9.56f);
@@ -27,7 +28,6 @@ namespace RealGroundCricket.Presentation
         public static readonly Vector3 MenuEye = new Vector3(Ground.SquareBoundary * 1.24f, 59, -88);
         public const float MenuFieldOfView = 52;
         private const float PitchRate = .87f;
-        private const float ReplayRate = .40f;
         private const float ReleasePose = .64f;
         private const float RunUp = 1.85f;
         private static readonly Swipe Leave = new Swipe(0, 0, 0, 500);
@@ -47,10 +47,7 @@ namespace RealGroundCricket.Presentation
         private float crowd;
         private GroundSound sound;
         private ScoreDisplay display;
-        private Vector2 touchStart;
-        private float touchStartTime;
-        private int finger = -1;
-        private bool swiped, contactPlayed, gappedFrame;
+        private bool swiped, gappedFrame;
         private bool tossWon;
         private bool creaseView;
         private uint nextSession;
@@ -84,6 +81,7 @@ namespace RealGroundCricket.Presentation
             sphere.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
             ball = sphere.transform;
             ball.gameObject.SetActive(false);
+            CreateBallEffects(sphere);
             sound = new GroundSound(gameObject);
             if (bigScreen) display = new ScoreDisplay(bigScreen);
             logs = Path.Combine(Application.persistentDataPath, "deliveries.csv");
@@ -103,7 +101,7 @@ namespace RealGroundCricket.Presentation
                 float latitude = y*Mathf.PI/bands, longitude = x*2*Mathf.PI/segments;
                 var normal = new Vector3(Mathf.Sin(latitude)*Mathf.Cos(longitude), Mathf.Cos(latitude), Mathf.Sin(latitude)*Mathf.Sin(longitude));
                 int i = y*(segments+1)+x;
-                normals[i] = normal; vertices[i] = normal * BallPhysics.Radius;
+                normals[i] = normal; vertices[i] = normal * (BallPhysics.Radius * 1.4f);
                 if (y == bands || x == segments) continue;
                 int down = i+segments+1;
                 if (y > 0) indices.AddRange(new[] {i,down,i+1});
@@ -163,7 +161,8 @@ namespace RealGroundCricket.Presentation
         {
             match = new MatchSession(nextSession, chosenOvers, batsFirst);
             SetEnds();
-            Stage(Phase.Summary);
+            if (openingInProgress) ContinueOpening();
+            else Stage(Phase.Summary);
         }
 
         private void BeginInnings()
@@ -186,7 +185,8 @@ namespace RealGroundCricket.Presentation
 
         private void NextBall()
         {
-            swipe = Leave; outcome = null; swiped = false; contactPlayed = false; finger = -1;
+            swipe = Leave; outcome = null; swiped = false;
+            BeginBattingInput();
             announcement = "";
             if (match.IsBowling)
             {
@@ -208,9 +208,11 @@ namespace RealGroundCricket.Presentation
         private void Stage(Phase next)
         {
             phase = next; timer = 0; hudDirty = true;
-            if (next != Phase.Pitch && next != Phase.Shot && next != Phase.Replay) ball.gameObject.SetActive(false);
+            if (next != Phase.Pitch && next != Phase.Shot) HideBall();
             if (next == Phase.Toss)
             {
+                openingInProgress = false;
+                sound.Hush(false);
                 television.transform.SetPositionAndRotation(MenuEye,Quaternion.LookRotation(-MenuEye));
                 television.fieldOfView = MenuFieldOfView;
             }
@@ -220,7 +222,8 @@ namespace RealGroundCricket.Presentation
         {
             creaseView = false;
             float dt = Time.unscaledDeltaTime;
-            timer += Mathf.Min(.09f, dt);
+            timer += dt;
+            if (openingInProgress && !OpeningWaitsForInput) openingAutomatic += dt;
             crowd = Mathf.MoveTowards(crowd, 0, dt * .30f);
             Shader.SetGlobalFloat("_CrowdExcitement", crowd);
             if (phase >= Phase.WalkBack && phase <= Phase.Signal && !match.Player.Nets)
@@ -234,15 +237,17 @@ namespace RealGroundCricket.Presentation
             IdlePlayers();
             switch (phase)
             {
-                case Phase.Toss: case Phase.TossChoice: case Phase.Summary:
+                case Phase.Toss: case Phase.Summary:
                     CameraTo(MenuEye, Vector3.zero, MenuFieldOfView, dt); break;
+                case Phase.OpeningPan: case Phase.OpeningCard: case Phase.OpeningToss: case Phase.TossChoice:
+                case Phase.Lineups: case Phase.WalkOut: case Phase.Hush:
+                    AnimateOpening(dt); break;
                 case Phase.OverSelect: case Phase.Aim:
                     CameraTo(new Vector3(0, Ground.PitchLength * 1.18f, -Ground.PitchLength * .65f),
                         new Vector3(0, 0, Ground.Bat * .35f), 36, dt);
                     if (phase == Phase.Aim) TrackAim();
                     break;
                 case Phase.WalkBack:
-                    ball.gameObject.SetActive(false);
                     bowler.Set(Vector3.Lerp(BowlingEnd, RunUpStart, timer / .85f), Vector3.back, Pose.Walk, timer);
                     CreaseCamera(dt);
                     if (timer >= .85f) Stage(Phase.RunUp);
@@ -261,44 +266,72 @@ namespace RealGroundCricket.Presentation
                         {
                             flight = match.Release(aim, releaseError.Value, out swipe, out patternRead);
                             swiped = true;
-                            speed = flight.Delivery.Kph;
-                            Stage(Phase.Pitch);
+                            BeginPitch();
                         }
                     }
-                    else if (run >= 1) { speed = flight.Delivery.Kph; Stage(Phase.Pitch); }
+                    else
+                    {
+                        double planned = Time.unscaledTimeAsDouble + Mathf.Max(0,RunUp-timer) + flight.ContactSeconds/PitchRate;
+                        PollBatting(planned);
+                        if (run >= 1)
+                        {
+                            BeginPitch();
+                            ConsumeBattingInput(Time.unscaledTimeAsDouble);
+                        }
+                    }
                     break;
                 case Phase.Pitch:
                     CreaseCamera(dt);
-                    float pitchTime = timer * PitchRate;
-                    if (outcome == null && !match.IsBowling) TrackTouch();
-                    PlayPitch(pitchTime);
-                    float elapsed = (pitchTime - flight.ContactSeconds) * 1000;
-                    if (outcome == null && ((swiped && elapsed >= 0) || elapsed >= Normal.ContactMs))
+                    double now = Time.unscaledTimeAsDouble;
+                    float pitchTime = flight.ContactSeconds + (float)(now-contactAt) * PitchRate;
+                    if (!match.IsBowling)
+                    {
+                        PollBatting(contactAt);
+                        if (outcome == null) ConsumeBattingInput(now);
+                    }
+                    float elapsed = (float)((now-contactAt)*1000);
+                    if (outcome == null && (((swiped || leaveTapped) && elapsed >= 0) || elapsed >= Normal.ContactMs))
                     {
                         outcome = match.Play(swipe);
-                        if (outcome.AfterBat.Count > 0) { Stage(Phase.Shot); break; }
+                        if (outcome.AfterBat.Count > 0)
+                        {
+                            sound.PlayHit(outcome.Edge);
+                            PlayShot(0,dt);
+                            Stage(Phase.Shot);
+                            break;
+                        }
                     }
+                    // Briefly ease the picture near the crease while a late gesture can still be graded.
+                    float pictureTime = outcome == null && pitchTime > flight.ContactSeconds
+                        ? flight.ContactSeconds + (pitchTime-flight.ContactSeconds)*.16f : pitchTime;
+                    PlayPitch(pictureTime);
                     if (outcome != null && pitchTime >= (flight.Samples.Count-1)*BallPhysics.Step) ShowSignal();
                     break;
                 case Phase.Shot:
                     PlayShot(timer, dt);
                     if (timer >= outcome.Duration) ShowSignal();
                     break;
-                case Phase.Replay:
-                    float replay = timer * ReplayRate + Mathf.Max(-.30f,outcome.Duration-2.1f);
-                    if (replay < 0 || outcome.AfterBat.Count == 0)
-                    {
-                        PlayPitch(flight.ContactSeconds + replay);
-                        CameraTo(new Vector3(playerHeight * 3.3f, playerHeight * 1.65f, Ground.Bat - playerHeight * 3.7f),
-                            new Vector3(0, playerHeight * .56f, Ground.Bat), 44, dt);
-                    }
-                    else PlayShot(Mathf.Min(outcome.Duration, replay), dt, true);
-                    if (replay >= Mathf.Max(.30f, outcome.Duration)) Stage(Phase.Signal);
-                    break;
                 case Phase.Signal:
-                    ball.gameObject.SetActive(false);
                     CreaseCamera(dt);
                     umpire.Set(new Vector3(.32f,0,-11.9f), Vector3.forward, SignalPose(outcome.Score), timer);
+                    bowler.Set(BowlingEnd + Vector3.forward,Vector3.forward,Pose.Walk,timer);
+                    if (outcome.AfterBat.Count == 0)
+                    {
+                        var keeper = World(Fields.Positions(match.Field)[field.Length-1].Start);
+                        float pass = Mathf.Clamp01((timer-.42f)/.76f);
+                        field[field.Length-1].Set(keeper,Vector3.back,timer < .40f ? Pose.Take : Pose.Throw,pass);
+                        if (pass > 0 && pass < 1)
+                            PlaceBall(Vector3.Lerp(keeper + Vector3.up,BowlingEnd + Vector3.up,pass) +
+                                Vector3.up * Mathf.Sin(pass*Mathf.PI));
+                    }
+                    else if (outcome.Chaser >= 0)
+                    {
+                        Vector3 post = World(Fields.Positions(match.Field)[outcome.Chaser].Start);
+                        Vector3 picked = World(outcome.FieldingPoint); picked.y = 0;
+                        bool takingCatch = outcome.Score.Wicket == Dismissal.Caught && timer < .45f;
+                        field[outcome.Chaser].Set(Vector3.Lerp(picked,post,Mathf.Clamp01(timer/2)),
+                            post-picked,takingCatch ? Pose.Catch : Pose.Walk,timer);
+                    }
                     if (outcome.Score.Wicket != Dismissal.None)
                         bowler.Set(BowlingEnd + Vector3.forward, Vector3.forward,
                             outcome.Score.Wicket == Dismissal.Lbw ? Pose.Appeal : Pose.Celebrate,timer);
@@ -311,11 +344,13 @@ namespace RealGroundCricket.Presentation
                     break;
                 case Phase.Result: CameraTo(MenuEye, Vector3.zero, MenuFieldOfView, dt); break;
             }
-            striker.HideInBattingView(creaseView && !match.IsBowling);
+            ApplyBatGesture();
+            striker.HideInBattingView(creaseView && !match.IsBowling &&
+                (television.transform.position-striker.Position).sqrMagnitude < 4 * playerHeight * playerHeight);
             RefreshHud();
         }
 
-        private void OnApplicationFocus(bool focus) { gappedFrame = true; if (!focus) finger = aimFinger = -1; }
+        private void OnApplicationFocus(bool focus) { gappedFrame = true; if (!focus) { aimFinger = -1; batTouches.Clear(); } }
 
         private void IdlePlayers()
         {
@@ -336,12 +371,14 @@ namespace RealGroundCricket.Presentation
         {
             var airborne = Sample(flight.Samples, elapsed);
             PlaceBall(airborne);
+            landingMarker.gameObject.SetActive(hasLanding && elapsed < flight.ContactSeconds);
+            if (hasLanding) landingMarker.position = landing;
             bowler.Set(BowlingEnd + Vector3.forward * Mathf.Clamp01(elapsed * 2.7f), Vector3.forward,
                 Pose.Deliver, Mathf.Lerp(ReleasePose, 1, Mathf.Clamp01(elapsed * 2.7f)));
             float relative = elapsed - flight.ContactSeconds;
             if (relative > -.19f && relative < 0)
                 striker.Set(Striking,Vector3.back,Pose.Backlift,elapsed);
-            if (relative >= 0 && outcome != null)
+            if (relative >= 0 && outcome != null && match.IsBowling)
             {
                 var pose = outcome.Stroke.Shot == Shot.Leave ? Pose.Leave : Pose.Swing;
                 striker.Set(Striking,Vector3.back,pose,.26f+relative*3,outcome.Stroke.Shot,outcome.Stroke.Lofted);
@@ -354,8 +391,9 @@ namespace RealGroundCricket.Presentation
             }
         }
 
-        private void PlayShot(float seconds, float dt, bool replay = false)
+        private void PlayShot(float seconds, float dt)
         {
+            landingMarker.gameObject.SetActive(false);
             Vector3 p = Sample(outcome.AfterBat, seconds);
             float running = Mathf.Min(seconds / Normal.RunSeconds, outcome.Score.AttemptedRuns);
             if (outcome.Score.AttemptedRuns > 0 && seconds > .22f)
@@ -366,7 +404,8 @@ namespace RealGroundCricket.Presentation
                 striker.Set(Vector3.Lerp(Striking, RunningEnd + Vector3.right * .8f, travel), direction, pose, seconds);
                 partner.Set(Vector3.Lerp(RunningEnd, Striking - Vector3.right * .8f, travel), -direction, pose, seconds);
             }
-            else striker.Set(Striking, Vector3.back, Pose.Swing, .27f + seconds * 3, outcome.Stroke.Shot, outcome.Stroke.Lofted);
+            else if (match.IsBowling)
+                striker.Set(Striking, Vector3.back, Pose.Swing, .27f + seconds * 3, outcome.Stroke.Shot, outcome.Stroke.Lofted);
 
             if (outcome.Chaser >= 0)
             {
@@ -386,14 +425,21 @@ namespace RealGroundCricket.Presentation
                     p = Vector3.Lerp(caught + Vector3.up * .27f, stumps, fraction) + Vector3.up * (Mathf.Sin(fraction * Mathf.PI) * 1.4f);
                 }
             }
-            if (!replay && !contactPlayed) { sound.PlayHit(); contactPlayed = true; }
+            else
+            {
+                V target = outcome.AfterBat[outcome.AfterBat.Count-1].Position;
+                int closest = Batting.Closest(target,match.Field,out _);
+                Vector3 start = World(Fields.Positions(match.Field)[closest].Start);
+                Vector3 end = World(target); end.y = 0;
+                field[closest].Set(Vector3.MoveTowards(start,end,seconds * Normal.FielderSpeed),end-start,Pose.Run,seconds);
+            }
             PlaceBall(p);
             var flat = new Vector3(p.x, 0, p.z) - Striking;
             var directionFromCrease = flat.sqrMagnitude > .01f ? flat.normalized : Vector3.back;
             var side = Vector3.Cross(directionFromCrease, Vector3.up);
-            if (!replay && seconds < .22f) CreaseCamera(dt);
-            else CameraTo(p - directionFromCrease * (replay ? 7 : 14) + side * 6 +
-                Vector3.up * playerHeight * (replay ? 2.2f : 4.4f), p + directionFromCrease * 5, 51, dt);
+            if (seconds < .22f) CreaseCamera(dt);
+            else CameraTo(p - directionFromCrease * 14 + side * 6 +
+                Vector3.up * playerHeight * 4.4f, p + directionFromCrease * 5, 51, dt);
         }
 
         private void ShowSignal()
@@ -404,13 +450,14 @@ namespace RealGroundCricket.Presentation
             match.Finish(swipe, outcome);
             var records = innings.Records;
             Log(innings.Nets ? "NETS" : match.IsBowling ? "COASTAL" : "METRO", records[records.Count - 1], needed);
+            Debug.Log($"RGC_BALL session={match.Seed} delivery={deliveryNumber} innings={match.InningsNumber} ball={records.Count} grade={outcome.Stroke.Timing} bat_runs={score.BatRuns} wicket={score.Wicket} boundary={score.Boundary}");
             announcement = score.Wicket != Dismissal.None ? "OUT!  " + WicketLabel(score.Wicket) : score.Boundary == 6 ? "SIX!" :
                 score.Boundary == 4 ? "FOUR!" : score.Extra == Extra.Wide ? "WIDE" : score.Extra == Extra.NoBall ? "NO BALL" :
                 score.BatRuns == 0 ? "DOT BALL" : score.BatRuns == 1 ? "1 RUN" : $"{score.BatRuns} RUNS";
             string board = score.Wicket != Dismissal.None ? "OUT!" : score.Boundary == 6 ? "SIX!" : score.Boundary == 4 ? "FOUR!" : "";
             display?.Set($"{innings.Runs}/{innings.Wickets}", board);
             if (board.Length > 0) { crowd = 1; sound.Swell(score.Wicket == Dismissal.Lbw); }
-            Stage(score.Boundary == 6 || score.Wicket != Dismissal.None ? Phase.Replay : Phase.Signal);
+            Stage(Phase.Signal);
         }
 
         private static Pose SignalPose(ScoreBall score) => score.Wicket != Dismissal.None ? Pose.Out : score.Extra == Extra.Wide ? Pose.Wide :
@@ -425,7 +472,13 @@ namespace RealGroundCricket.Presentation
             return Vector3.Lerp(World(samples[first].Position), World(samples[Mathf.Min(first + 1, samples.Count - 1)].Position), frame - first);
         }
 
-        private void PlaceBall(Vector3 p) { ball.gameObject.SetActive(true); ball.position = p; }
+        private void PlaceBall(Vector3 p)
+        {
+            ball.position = p;
+            ball.gameObject.SetActive(true);
+            blob.position = new Vector3(p.x,.042f,p.z);
+            blob.gameObject.SetActive(true);
+        }
 
         private void CreaseCamera(float dt)
         {
@@ -442,32 +495,6 @@ namespace RealGroundCricket.Presentation
             var look = Quaternion.LookRotation(target - television.transform.position);
             television.transform.rotation = Quaternion.Slerp(television.transform.rotation, look, response);
             television.fieldOfView = Mathf.Lerp(television.fieldOfView, zoom, response);
-        }
-
-        private void TrackTouch()
-        {
-            if (swiped) return;
-            for (int i = 0; i < Input.touchCount; i++)
-            {
-                var touch = Input.GetTouch(i);
-                if (touch.phase == TouchPhase.Began && finger < 0) BeginSwipe(touch.fingerId,touch.position);
-                if (touch.fingerId == finger && touch.phase == TouchPhase.Ended) EndSwipe(touch.position);
-                if (touch.fingerId == finger && touch.phase == TouchPhase.Canceled) finger = -1;
-            }
-            if (!Application.isEditor || Input.touchCount > 0) return;
-            if (Input.GetMouseButtonDown(0)) BeginSwipe(100,Input.mousePosition);
-            if (Input.GetMouseButtonUp(0) && finger == 100) EndSwipe(Input.mousePosition);
-        }
-
-        private void BeginSwipe(int id, Vector2 start) { finger = id; touchStart = start; touchStartTime = Time.unscaledTime; }
-        private void EndSwipe(Vector2 end)
-        {
-            finger = -1;
-            Vector2 offset = (end - touchStart) / Mathf.Min(Screen.width, Screen.height);
-            if (offset.magnitude < Normal.MinimumSwipe) return;
-            int timing = Mathf.RoundToInt((timer * PitchRate - flight.ContactSeconds) * 1000);
-            swipe = new Swipe(offset.x, offset.y, Time.unscaledTime - touchStartTime, timing);
-            swiped = true;
         }
 
         private void Log(string side, DeliveryRecord record, int runsNeeded)
@@ -508,6 +535,9 @@ namespace RealGroundCricket.Presentation
 
         private void FinishMatch()
         {
+            var spread = new BattingSpread();
+            foreach (var delivery in match.Player.Records) spread.Add(delivery.Score);
+            Debug.Log($"RGC_BATTING session={match.Seed} legal={spread.Total} dots={spread.Dots} singles_doubles={spread.OneOrTwo} boundaries={spread.Boundaries} wickets={spread.Wickets}");
             float elapsed = 0;
             for (int i = 0; i < frameTimes.Count; i++) elapsed += frameTimes[i];
             frameTimes.Sort();

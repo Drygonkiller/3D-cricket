@@ -123,7 +123,7 @@ namespace RealGroundCricket.MatchLogic
             if (Current == null) throw new InvalidOperationException("No delivery is in play.");
             var batting = Active;
             int needed = batting.Nets || batting.Target == 0 ? int.MaxValue : batting.Needed;
-            return Batting.Resolve(Current, swipe, batting.FreeHit, needed, Field);
+            return Batting.Resolve(Current, swipe, batting.FreeHit, needed, Field,playerBatting:!IsBowling);
         }
 
         public void Finish(Swipe swipe, Resolution result)
@@ -150,7 +150,7 @@ namespace RealGroundCricket.MatchLogic
                 float direction = plan.Line == Line.Off ? -.56f : plan.Line == Line.Leg ? .56f : .31f;
                 float y = timing > .84f ? .68f : -.68f;
                 // Preserve the early bucket in the seeded opposition innings.
-                int ms = timing < .10f ? 128 : timing < .27f ? -(Normal.GoodMs + 1) : timing < .81f ? 44 : 11;
+                int ms = timing < .10f ? Normal.ContactMs + 1 : timing < .27f ? -(Normal.GoodMs + 1) : timing < .81f ? Normal.PerfectMs + 1 : 11;
                 var swipe = new Swipe(direction * .28f, y * .28f, rng.Between(.09f, .23f), ms);
                 Resolution outcome = Batting.Resolve(BallPhysics.Bowl(plan), swipe, innings.FreeHit);
                 innings.Apply(new DeliveryRecord(plan.Seed, swipe, outcome.Score, plan.Kph, outcome.Angle, innings.FreeHit));
