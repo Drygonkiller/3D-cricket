@@ -10,7 +10,9 @@ namespace RealGroundCricket.MatchLogic
 
     public static class Normal
     {
-        public const int PerfectMs = 24, GoodMs = 56, ContactMs = 112;
+        public const int PerfectMs = 40;
+        public const int GoodMs = 90;
+        public const int ContactMs = 112;
         public const float MinimumSwipe = .035f;
         public const float FullPowerPerSecond = 2.2f;
         public const float RunSeconds = 2.7f;

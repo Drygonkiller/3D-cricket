@@ -145,8 +145,13 @@ if ($LASTEXITCODE -ne 0 -or -not ($install -match '^Success\s*$')) { throw 'Upda
 $activity = & $adb @adbTarget shell cmd package resolve-activity --brief $package |
     ForEach-Object { $_.Trim() } | Where-Object { $_ -like "$package/*" } | Select-Object -Last 1
 if (-not $activity) { throw 'Could not resolve the cricket launcher activity.' }
-$launchTime = (& $adb @adbTarget shell 'date "+%m-%d %H:%M:%S.000"').Trim()
-if ($LASTEXITCODE -ne 0 -or $launchTime -notmatch '^\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}$') { throw 'Could not read the phone clock for launch log filtering.' }
+# Keep the format argument free of spaces through PowerShell, ADB and the phone shell.
+$phoneTime = @(& $adb @adbTarget shell date '+%m-%dT%H:%M:%S.000')
+$dateExit = $LASTEXITCODE
+if ($dateExit -ne 0 -or $phoneTime.Count -ne 1) { throw "Could not read the phone clock for launch log filtering (exit $dateExit)." }
+$timestamp = ([string]$phoneTime[0]).Trim()
+if ($timestamp -notmatch '^\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}$') { throw 'The phone returned an invalid clock value for launch log filtering.' }
+$launchTime = $timestamp.Replace('T', ' ')
 $start = @(& $adb @adbTarget shell am start -W -n $activity)
 $start | Write-Host
 if ($LASTEXITCODE -ne 0 -or -not ($start -match '^\s*Status:\s*ok\s*$')) { throw 'The cricket activity failed to launch.' }
@@ -168,4 +173,12 @@ if (-not $pidPattern) { throw "Unable to identify the game process. See $logcat"
 $crashes = Get-Content -LiteralPath $logcat | Where-Object { $_ -match "\s(?:$pidPattern)\s+\d+\s+[EF]\s+AndroidRuntime\s*:\s*(?:FATAL EXCEPTION|Process:)" -or $_ -match "AndroidRuntime\s*:\s*Process:\s*com\.drygonkiller\.realgroundcricket3d(?:,|\s|$)" }
 if ($crashes) { $crashes | Write-Host; throw "Logcat contains a crash record for the app. See $logcat" }
 Write-Host "Launch verified at the five-second check. Crash review log $logcat"
-Write-Host 'Game is on your phone. Play one full 5-over chase, touch only, then tell me DONE.'
+Write-Host 'Game is on your phone. Play one full 5-over chase using touch only.'
+[void](Read-Host 'When the result screen appears, press Enter to collect performance')
+$chaseLog = Join-Path $runDir 'device-chase-logcat.txt'
+& $adb @adbTarget logcat -d -v threadtime -T $launchTime -s Unity | Set-Content -LiteralPath $chaseLog
+if ($LASTEXITCODE -ne 0) { throw "Could not read device performance logcat. See $chaseLog" }
+$performance = Select-String -LiteralPath $chaseLog -Pattern 'RGC_DEVICE model=.+' | Select-Object -Last 1
+if (-not $performance) { throw "No RGC_DEVICE record for this launch. See $chaseLog" }
+$performance.Matches[0].Value | Set-Content -LiteralPath (Join-Path $runDir 'last-chase-performance.txt')
+Write-Host $performance.Matches[0].Value

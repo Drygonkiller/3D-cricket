@@ -1,6 +1,11 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 using RealGroundCricket.MatchLogic;
+using HudText = UnityEngine.UI.Text;
 
 namespace RealGroundCricket.Presentation
 {
@@ -14,40 +19,74 @@ namespace RealGroundCricket.Presentation
         private static readonly Color Dull = new Color(.61f,.73f,.74f);
         private static readonly string[] Metro = { "N. Vale", "E. Shaw", "J. Marlow", "A. Suri", "L. Finch", "R. Dune", "K. North", "M. Wood", "D. Carr", "T. Hale", "P. Wells" };
         private static readonly string[] Coastal = { "D. Reed", "V. Lake", "S. Stone", "C. Hart", "T. Marsh", "G. West", "P. Brook", "I. Farrow", "W. Birch", "F. Wren", "B. Cove" };
-        private GUIStyle large, headline, body, small, button;
-        private Texture2D pixel;
+        private static readonly (int Size, FontStyle Weight) large = (37, FontStyle.Bold), headline = (24, FontStyle.Bold),
+            body = (18, FontStyle.Normal), small = (14, FontStyle.Bold);
+        private readonly List<HudText> hudLabels = new List<HudText>();
+        private readonly List<Image> hudFills = new List<Image>();
+        private readonly List<Button> hudButtons = new List<Button>();
+        private int usedLabels, usedFills, usedButtons;
+        private Canvas hudCanvas;
+        private RectTransform hudRoot, timingCursor;
+        private Font hudFont;
+        private Rect hudSafeArea;
+        private Vector2Int hudScreen;
+        private float timingStart;
+        private bool hudDirty = true;
 
-        private void OnGUI()
+        private void RefreshHud()
         {
-            if (ball == null) return;
-            InitStyles();
             Rect safe = Screen.safeArea;
-            float ratio = Mathf.Min(safe.width / 960, safe.height / 540);
-            if (ratio <= 0) return;
-            float w = safe.width / ratio, h = safe.height / ratio;
-            GUI.matrix = Matrix4x4.TRS(new Vector3(safe.x,Screen.height - safe.yMax,0), Quaternion.identity, Vector3.one * ratio);
-            switch (phase)
+            var screen = new Vector2Int(Screen.width, Screen.height);
+            if (hudDirty || safe != hudSafeArea || screen != hudScreen)
             {
-                case Phase.Toss: ShowToss(w,h); break;
-                case Phase.Summary: ShowSummary(w,h); break;
-                case Phase.Result: ShowResult(w,h); break;
-                default: ShowScore(w,h); break;
+                float ratio = Mathf.Min(safe.width / 960, safe.height / 540);
+                if (ratio <= 0 || screen.x <= 0 || screen.y <= 0) return;
+                if (!hudCanvas) CreateHud();
+                hudCanvas.scaleFactor = ratio;
+                hudRoot.anchorMin = new Vector2(safe.xMin / screen.x, safe.yMin / screen.y);
+                hudRoot.anchorMax = new Vector2(safe.xMax / screen.x, safe.yMax / screen.y);
+                hudRoot.offsetMin = hudRoot.offsetMax = Vector2.zero;
+                hudSafeArea = safe;
+                hudScreen = screen;
+                hudDirty = false;
+                usedLabels = usedFills = usedButtons = 0;
+                timingCursor = null;
+                float w = safe.width / ratio, h = safe.height / ratio;
+                switch (phase)
+                {
+                    case Phase.Toss: ShowToss(w,h); break;
+                    case Phase.Summary: ShowSummary(w,h); break;
+                    case Phase.Result: ShowResult(w,h); break;
+                    default: ShowScore(w,h); break;
+                }
+                HideUnused(hudLabels, usedLabels);
+                HideUnused(hudFills, usedFills);
+                HideUnused(hudButtons, usedButtons);
+            }
+
+            if (timingCursor)
+            {
+                float offset = (timer * PitchRate - flight.ContactSeconds) * 1000;
+                var position = timingCursor.anchoredPosition;
+                position.x = timingStart + TimingWidth * Mathf.Clamp01((offset + Normal.ContactMs) / (2 * Normal.ContactMs)) - 2;
+                timingCursor.anchoredPosition = position;
             }
         }
 
-        private void InitStyles()
+        private void CreateHud()
         {
-            if (pixel) return;
-            pixel = Texture2D.whiteTexture;
-            large = Font(37, FontStyle.Bold); headline = Font(24, FontStyle.Bold);
-            body = Font(18, FontStyle.Normal); small = Font(14, FontStyle.Bold);
-            button = new GUIStyle(GUI.skin.button) { fontSize = 19, fontStyle = FontStyle.Bold };
-        }
-
-        private static GUIStyle Font(int size, FontStyle weight)
-        {
-            return new GUIStyle(GUI.skin.label) { fontSize = size, fontStyle = weight, clipping = TextClipping.Clip,
-                padding = new RectOffset(0,0,0,0), alignment = TextAnchor.MiddleLeft };
+            var overlay = new GameObject("Broadcast HUD", typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster));
+            hudCanvas = overlay.GetComponent<Canvas>();
+            hudCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            hudRoot = new GameObject("Safe area", typeof(RectTransform)).GetComponent<RectTransform>();
+            hudRoot.SetParent(overlay.transform, false);
+            hudFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (!EventSystem.current)
+            {
+                var input = new GameObject("Broadcast UI input", typeof(EventSystem), typeof(StandaloneInputModule));
+                input.transform.SetParent(transform, false);
+                input.GetComponent<EventSystem>().sendNavigationEvents = false;
+            }
         }
 
         private void ShowToss(float w,float h)
@@ -58,10 +97,10 @@ namespace RealGroundCricket.Presentation
             Text(46,y+56,452,57,"Real Ground Cricket 3D",large,Ice);
             Text(46,y+115,420,35,"5-over chase",headline,Ice);
             Text(46,y+155,435,32,"Call the toss to start the match.",body,Dull);
-            if (GUI.Button(new Rect(46,y+205,204,52),"Heads",button)) StartMatch(false);
-            if (GUI.Button(new Rect(265,y+205,204,52),"Tails",button)) StartMatch(false,false);
+            AddButton(new Rect(46,y+205,204,52),"Heads",() => StartMatch(false));
+            AddButton(new Rect(265,y+205,204,52),"Tails",() => StartMatch(false,false));
             Fill(new Rect(46,y+278,422,1),Line);
-            if (GUI.Button(new Rect(46,y+304,146,47),"Nets",button)) StartMatch(true);
+            AddButton(new Rect(46,y+304,146,47),"Nets",() => StartMatch(true));
             Text(206,y+309,285,40,"Practise swipe batting",body,Dull);
         }
 
@@ -81,7 +120,7 @@ namespace RealGroundCricket.Presentation
                 Fill(new Rect(start,y+181,40,30),Line);
                 Text(start+6,y+181,34,30,BallLabel(ball),small,Ice);
             }
-            if (GUI.Button(new Rect(x+25,y+250,219,55),"Start the chase",button)) NextBall();
+            AddButton(new Rect(x+25,y+250,219,55),"Start the chase",NextBall);
         }
 
         private void ShowScore(float w,float h)
@@ -101,7 +140,7 @@ namespace RealGroundCricket.Presentation
                 Panel(new Rect(w-448,18,430,78));
                 Text(w-432,24,400,22,"Swipe down to defend   /   Up to loft",small,Ice);
                 Text(w-432,51,280,25,"Angle aims   /   Speed adds power",small,Dull);
-                if (GUI.Button(new Rect(w-131,52,94,32),"Exit",button)) Stage(Phase.Toss);
+                AddButton(new Rect(w-131,52,94,32),"Exit",() => Stage(Phase.Toss));
             }
             if (phase == Phase.Pitch) TimingMeter(w,h);
             if (phase == Phase.Replay || phase == Phase.Signal)
@@ -114,9 +153,11 @@ namespace RealGroundCricket.Presentation
             else if (innings.FreeHit) Text(w-138,22,118,31,"FREE HIT",headline,Amber);
         }
 
+        private const float TimingWidth = 238;
+
         private void TimingMeter(float w, float h)
         {
-            const float size = 238;
+            const float size = TimingWidth;
             float x = w - size - 25, y = h - 52;
             float good = size * Normal.GoodMs / (Normal.ContactMs * 2);
             float perfect = size * Normal.PerfectMs / (Normal.ContactMs * 2);
@@ -124,9 +165,8 @@ namespace RealGroundCricket.Presentation
             Fill(new Rect(x,y,size,12),Line);
             Fill(new Rect(x+size/2-good,y,good*2,12),Amber);
             Fill(new Rect(x+size/2-perfect,y,perfect*2,12),Mint);
-            float offset = (timer*PitchRate-flight.ContactSeconds)*1000;
-            float marker = x + size * Mathf.Clamp01((offset + Normal.ContactMs) / (2*Normal.ContactMs));
-            Fill(new Rect(marker-2,y-3,4,18),Ice);
+            timingStart = x;
+            timingCursor = Fill(new Rect(x,y-3,4,18),Ice);
             Text(x,y+12,size,19,"SWIPE AT THE CREASE",small,Ice);
         }
 
@@ -144,7 +184,7 @@ namespace RealGroundCricket.Presentation
             Text(x+23,y+108,775,28,$"Player of the match   {name}   /   {runs} runs",body,Amber);
             ChartWheel(new Rect(x+23,y+153,362,216));
             ChartOvers(new Rect(x+402,y+153,413,216));
-            if (GUI.Button(new Rect(x+23,y+387,199,43),"Back to toss",button)) Stage(Phase.Toss);
+            AddButton(new Rect(x+23,y+387,199,43),"Back to toss",() => Stage(Phase.Toss));
         }
 
         private void ChartWheel(Rect rect)
@@ -189,16 +229,90 @@ namespace RealGroundCricket.Presentation
             ball.Extra == Extra.Wide ? "Wd" : ball.Extra == Extra.NoBall ? "Nb" : ball.BatRuns.ToString();
 
         private void Panel(Rect rect) { Fill(rect,Ink); Fill(new Rect(rect.x,rect.y,rect.width,2),Mint); }
-        private void Text(float x,float y,float w,float h,string value,GUIStyle style,Color color)
-        { style.normal.textColor = color; GUI.Label(new Rect(x,y,w,h),value,style); }
-        private void Fill(Rect r,Color c) { var old = GUI.color; GUI.color = c; GUI.DrawTexture(r,pixel); GUI.color = old; }
+        private void Text(float x,float y,float w,float h,string value,(int Size, FontStyle Weight) style,Color color)
+        {
+            var label = Take(hudLabels, ref usedLabels, "HUD label");
+            Place(label.rectTransform, new Rect(x,y,w,h));
+            SetLabel(label, value, style.Size, style.Weight, color, TextAnchor.MiddleLeft);
+        }
+
+        private RectTransform Fill(Rect rect,Color color)
+        {
+            var image = Take(hudFills, ref usedFills, "HUD fill");
+            image.raycastTarget = false;
+            image.color = color;
+            Place(image.rectTransform, rect);
+            return image.rectTransform;
+        }
+
+        private void AddButton(Rect rect,string caption,UnityAction action)
+        {
+            var control = Take(hudButtons, ref usedButtons, "HUD button");
+            var layout = (RectTransform)control.transform;
+            Place(layout, rect);
+            if (!control.targetGraphic)
+            {
+                var background = control.gameObject.AddComponent<Image>();
+                background.color = Line;
+                control.targetGraphic = background;
+                var labelRect = new GameObject("Caption", typeof(RectTransform), typeof(HudText)).GetComponent<RectTransform>();
+                labelRect.SetParent(layout, false);
+                labelRect.anchorMin = Vector2.zero;
+                labelRect.anchorMax = Vector2.one;
+                labelRect.offsetMin = labelRect.offsetMax = Vector2.zero;
+            }
+            SetLabel(control.GetComponentInChildren<HudText>(), caption, 19, FontStyle.Bold, Ice, TextAnchor.MiddleCenter);
+            control.onClick.RemoveAllListeners();
+            control.onClick.AddListener(action);
+        }
+
+        private void SetLabel(HudText label,string value,int size,FontStyle weight,Color color,TextAnchor alignment)
+        {
+            label.font = hudFont;
+            label.fontSize = size;
+            label.fontStyle = weight;
+            label.color = color;
+            label.alignment = alignment;
+            label.horizontalOverflow = HorizontalWrapMode.Overflow;
+            label.verticalOverflow = VerticalWrapMode.Truncate;
+            label.supportRichText = false;
+            label.raycastTarget = false;
+            label.text = value;
+        }
+
+        private T Take<T>(List<T> controls,ref int used,string name) where T : Component
+        {
+            if (used == controls.Count)
+            {
+                var control = new GameObject(name, typeof(RectTransform), typeof(T)).GetComponent<T>();
+                control.transform.SetParent(hudRoot, false);
+                controls.Add(control);
+            }
+            var next = controls[used++];
+            next.transform.SetAsLastSibling();
+            next.gameObject.SetActive(true);
+            return next;
+        }
+
+        private static void HideUnused<T>(List<T> controls,int used) where T : Component
+        {
+            for (int i = used; i < controls.Count; i++) controls[i].gameObject.SetActive(false);
+        }
+
+        private static void Place(RectTransform transform,Rect rect)
+        {
+            transform.anchorMin = transform.anchorMax = transform.pivot = new Vector2(0,1);
+            transform.anchoredPosition = new Vector2(rect.x,-rect.y);
+            transform.sizeDelta = rect.size;
+            transform.localRotation = Quaternion.identity;
+        }
+
         private void Segment(Vector2 start,Vector2 end,Color color,float thickness)
         {
-            Matrix4x4 old = GUI.matrix;
             var delta = end-start;
-            GUIUtility.RotateAroundPivot(Mathf.Atan2(delta.y,delta.x)*Mathf.Rad2Deg,start);
-            Fill(new Rect(start.x,start.y-thickness*.5f,delta.magnitude,thickness),color);
-            GUI.matrix = old;
+            var segment = Fill(new Rect(start.x,start.y,delta.magnitude,thickness),color);
+            segment.pivot = new Vector2(0,.5f);
+            segment.localRotation = Quaternion.Euler(0,0,-Mathf.Atan2(delta.y,delta.x)*Mathf.Rad2Deg);
         }
     }
 }

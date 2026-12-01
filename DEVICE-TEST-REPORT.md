@@ -1,5 +1,15 @@
 # Real Ground Cricket 3D — Device Test Report
 
+## December 1, 2026 (JST) — M1.1 tuning and retest status
+
+- **Baseline report commit:** `fd9491b2d99c6f2813ded11e81cee47fcef6b1a5`. The successful on-device chase below used a development/profile APK.
+- **Launch and metrics script:** The original command passed a date format containing a space through PowerShell and the Android shell. The phone split the format and returned `date: Max 1 argument`. The script now sends one space-free format argument, checks the exit code and response before trimming, then reconstructs the timestamp for logcat. It collects launch logs first and saves a fresh `last-chase-performance.txt` after the player finishes the chase and presses Enter.
+- **Doubled text:** The generated scene contains one `Broadcast` component, one camera and no duplicate canvas or text objects. The affected screens all drew through `Broadcast.OnGUI`. The update removes that drawing path and puts the menu, target card, score, timing meter and result into one screen-space overlay canvas. Each label has one text component. The underlying device rendering behaviour and the visual result need a phone retest.
+- **Batting windows:** Perfect widened from ±24 ms to ±40 ms and Good widened from ±56 ms to ±90 ms. The limits are inclusive and live in `Normal`. The ±112 ms contact limit and the physics timestep are unchanged. The AI's synthetic early offset stays in the early bucket, preserving its timing distribution for seeded opposition play.
+- **Performance baseline:** FPS, p99 frame time and render counters could not be measured from the November 30 profile run. The allowed read of the saved file returned `No such file or directory`, and the allowed Unity logcat read returned zero `RGC_DEVICE` records. No FPS value was inferred. Shadow, render-scale, lighting and crowd tuning are pending a measured baseline. The HUD change reuses its controls and caches screen text and layout until the phase or safe area changes. During a pitch the timing marker alone moves each frame. The existing 60 fps target remains enabled.
+- **Verification:** Unity-targeted C# compilation and all 19 cases in the standalone NUnit runner passed, including the new timing-boundary coverage. PowerShell syntax and simulated date/capture checks passed. Unity EditMode, the revised Android build, visual checks and device measurements remain pending the desktop retest.
+
+
 ## November 30, 2026 (JST) — Desktop build and phone chase succeeded
 
 | Check | Result |

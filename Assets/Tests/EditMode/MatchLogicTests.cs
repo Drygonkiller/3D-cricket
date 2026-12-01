@@ -101,6 +101,21 @@ namespace RealGroundCricket.Tests
         }
 
         [Test]
+        public void BattingTimingWindowsIncludeTheirBoundaryOnBothSides()
+        {
+            Timing At(int ms) => Stroke.Read(new Swipe(-.4f, -.55f, .20f, ms)).Timing;
+
+            Assert.That(At(-40), Is.EqualTo(Timing.Perfect));
+            Assert.That(At(40), Is.EqualTo(Timing.Perfect));
+            Assert.That(At(-41), Is.EqualTo(Timing.Good));
+            Assert.That(At(41), Is.EqualTo(Timing.Good));
+            Assert.That(At(-90), Is.EqualTo(Timing.Good));
+            Assert.That(At(90), Is.EqualTo(Timing.Good));
+            Assert.That(At(-91), Is.EqualTo(Timing.Early));
+            Assert.That(At(91), Is.EqualTo(Timing.Late));
+        }
+
+        [Test]
         public void GoodLengthAt135BouncesOnceAndReachesBatAtRealisticPace()
         {
             var flight = BallPhysics.Bowl(new Delivery(1, Line.Middle, Length.Good, 135, 0, 2.1f));
@@ -143,7 +158,7 @@ namespace RealGroundCricket.Tests
             var delivery = new Delivery(1, Line.Leg, Length.Good, 115, -.12f, 3.5f, swing: 4.2f);
             var flight = BallPhysics.Bowl(delivery);
             var bounce = flight.Samples.First(sample => sample.Bounces > 0);
-            var lateSwipe = new Swipe(-.4f, -.55f, .20f, 90);
+            var lateSwipe = new Swipe(-.4f, -.55f, .20f, Normal.GoodMs + 1);
 
             Assert.That(bounce.Position.X, Is.LessThan(-Ground.WicketWidth));
             Assert.That(flight.HitsStumps(out bool pitchedInLine), Is.True);
@@ -155,7 +170,7 @@ namespace RealGroundCricket.Tests
         public void RiskySecondRunCanEndWithARunOut()
         {
             var flight = BallPhysics.Bowl(Delivery.FromSeed(6));
-            var swipe = new Swipe(-.22f,-.50f,.27f,-36);
+            var swipe = new Swipe(-.22f,-.50f,.27f,-56);
             var ball = Batting.Resolve(flight,swipe).Score;
             Assert.That(ball.Wicket, Is.EqualTo(Dismissal.RunOut));
             Assert.That(ball.AttemptedRuns, Is.EqualTo(ball.BatRuns + 1));
@@ -169,8 +184,8 @@ namespace RealGroundCricket.Tests
         public void RopeCrossingScoresFourAfterABounceAndSixOnTheFull()
         {
             var flight = BallPhysics.Bowl(Delivery.FromSeed(0));
-            var four = Batting.Resolve(flight,new Swipe(-.16f,-.5f,.18f,-36));
-            var six = Batting.Resolve(flight,new Swipe(-.63f,.5f,.18f,-36));
+            var four = Batting.Resolve(flight,new Swipe(-.16f,-.5f,.18f,-56));
+            var six = Batting.Resolve(flight,new Swipe(-.63f,.5f,.18f,-56));
             var fourAtRope = four.AfterBat.Last();
             var sixAtRope = six.AfterBat.Last();
             Assert.That(four.Score.Boundary, Is.EqualTo(4));

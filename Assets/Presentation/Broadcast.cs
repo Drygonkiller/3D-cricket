@@ -119,6 +119,7 @@ namespace RealGroundCricket.Presentation
 
         private void OnDestroy()
         {
+            if (hudCanvas) Destroy(hudCanvas.gameObject);
             drawCalls.Dispose(); triangles.Dispose();
             striker?.Dispose(); partner?.Dispose(); bowler?.Dispose();
             if (field != null) foreach (var fielder in field) fielder.Dispose();
@@ -151,7 +152,7 @@ namespace RealGroundCricket.Presentation
 
         private void Stage(Phase next)
         {
-            phase = next; timer = 0;
+            phase = next; timer = 0; hudDirty = true;
             if (next == Phase.Toss || next == Phase.Summary || next == Phase.Result) ball.gameObject.SetActive(false);
         }
 
@@ -229,6 +230,7 @@ namespace RealGroundCricket.Presentation
                     break;
                 case Phase.Result: CameraTo(new Vector3(28, 21,-46), Vector3.zero, 53, dt); break;
             }
+            RefreshHud();
         }
 
         private void OnApplicationFocus(bool focus) { gappedFrame = true; if (!focus) finger = -1; }

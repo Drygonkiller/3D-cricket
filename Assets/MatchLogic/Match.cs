@@ -135,7 +135,8 @@ namespace RealGroundCricket.MatchLogic
                 float timing = rng.Unit();
                 float direction = plan.Line == Line.Off ? -.56f : plan.Line == Line.Leg ? .56f : .31f;
                 float y = timing > .84f ? .68f : -.68f;
-                int ms = timing < .10f ? 128 : timing < .27f ? -72 : timing < .81f ? 44 : 11;
+                // Preserve the early bucket in the seeded opposition innings.
+                int ms = timing < .10f ? 128 : timing < .27f ? -(Normal.GoodMs + 1) : timing < .81f ? 44 : 11;
                 var swipe = new Swipe(direction * .28f, y * .28f, rng.Between(.09f, .23f), ms);
                 Resolution outcome = Batting.Resolve(BallPhysics.Bowl(plan), swipe, innings.FreeHit);
                 innings.Apply(new DeliveryRecord(plan.Seed, swipe, outcome.Score, plan.Kph, outcome.Angle, innings.FreeHit));
