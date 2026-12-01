@@ -31,6 +31,7 @@ namespace RealGroundCricket.Presentation
         private AnimationMixerPlayable mixer;
         private readonly float rightSide, leftSide;
         private bool staticIdle;
+        private bool hiddenInBattingView;
 
         public PlayerRig(GameObject prefab, string label, Material material, bool batter, AnimationClip[] clips)
         {
@@ -91,6 +92,14 @@ namespace RealGroundCricket.Presentation
         public void SetKit(Material material)
         {
             foreach (var skin in skins) skin.sharedMaterial = material;
+        }
+
+        public void HideInBattingView(bool hide)
+        {
+            if (hide == hiddenInBattingView) return;
+            hiddenInBattingView = hide;
+            foreach (var skin in skins)
+                skin.shadowCastingMode = hide ? ShadowCastingMode.ShadowsOnly : ShadowCastingMode.On;
         }
 
         private void BindMixamo(Animator animator, AnimationClip[] clips)

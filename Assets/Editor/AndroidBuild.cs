@@ -8,6 +8,8 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 using RealGroundCricket.Presentation;
 
 namespace RealGroundCricket.Editor
@@ -111,14 +113,25 @@ namespace RealGroundCricket.Editor
             RenderSettings.fogColor = new Color(.66f,.76f,.80f); RenderSettings.fogStartDistance = 89; RenderSettings.fogEndDistance = 176;
 
             var camera = new GameObject("Broadcast camera",typeof(Camera),typeof(AudioListener)).GetComponent<Camera>();
-            camera.tag = "MainCamera"; camera.transform.position = new Vector3(43,34,-53);
+            camera.tag = "MainCamera"; camera.transform.position = Broadcast.MenuEye;
             camera.transform.LookAt(Vector3.zero); camera.nearClipPlane = .18f; camera.farClipPlane = 213;
+            camera.fieldOfView = Broadcast.MenuFieldOfView;
             camera.clearFlags = CameraClearFlags.Skybox;
             camera.allowHDR = false; camera.allowMSAA = false;
             var controller = new GameObject("Cricket Broadcast",typeof(Broadcast)).GetComponent<Broadcast>();
             controller.television = camera; controller.bigScreen = score; controller.litShader = Shader.Find("Universal Render Pipeline/Lit");
-            controller.playerModel = LoadPlayer();
+            controller.playerModel = LoadPlayer(out float height);
+            controller.playerHeight = height;
             controller.mixamoBases = new[] { FindClip("Idle"), FindClip("Run"), FindClip("Celebrate") };
+            var hud = new GameObject("Broadcast HUD",typeof(RectTransform),typeof(Canvas),typeof(GraphicRaycaster)).GetComponent<Canvas>();
+            hud.renderMode = RenderMode.ScreenSpaceCamera;
+            hud.worldCamera = camera;
+            hud.planeDistance = .5f;
+            hud.pixelPerfect = true;
+            controller.hudCanvas = hud;
+            var input = new GameObject("Broadcast UI input",typeof(EventSystem),typeof(StandaloneInputModule)).GetComponent<EventSystem>();
+            input.sendNavigationEvents = false;
+            BroadcastSceneValidation.Validate(scene);
 
             Lightmapping.lightingSettings = LightingAsset();
             EditorSceneManager.SaveScene(scene,SceneFile);
@@ -205,14 +218,21 @@ namespace RealGroundCricket.Editor
             return material;
         }
 
-        private static GameObject LoadPlayer()
+        private static GameObject LoadPlayer(out float height)
         {
             const string path = "Assets/Players/CricketPlayer.fbx";
             if (!(AssetImporter.GetAtPath(path) is ModelImporter importer))
                 throw new BuildFailedException("Missing procedural player FBX. Run Tools/Blender/build_player.py.");
+            bool scaleChanged = !importer.useFileScale || !Mathf.Approximately(importer.globalScale,1);
+            if (scaleChanged)
+            {
+                importer.useFileScale = true;
+                importer.globalScale = 1;
+                importer.SaveAndReimport();
+            }
             if (importer.animationType != ModelImporterAnimationType.Human || importer.optimizeGameObjects ||
                 importer.avatarSetup != ModelImporterAvatarSetup.CreateFromThisModel ||
-                importer.materialImportMode != ModelImporterMaterialImportMode.None || importer.importAnimation)
+                importer.materialImportMode != ModelImporterMaterialImportMode.None || importer.importAnimation || scaleChanged)
             {
                 var imported = AssetDatabase.LoadAssetAtPath<GameObject>(path);
                 var transforms = imported.GetComponentsInChildren<Transform>(true);
@@ -244,11 +264,31 @@ namespace RealGroundCricket.Editor
                 throw new BuildFailedException("The player FBX is missing a skinned body, cap or batting gear.");
             if (body + Math.Max(cap,kit) > 6000)
                 throw new BuildFailedException("Imported player exceeds 6000 triangles.");
+            var athlete = Array.Find(skins, skin => skin.gameObject.name == "Athlete");
+            Bounds bounds = ModelSpaceBounds(athlete,model.transform.position);
+            height = bounds.size.y;
+            if (!(height >= 1.70f && height <= 1.95f && Mathf.Abs(bounds.min.y) <= .10f &&
+                Mathf.Abs(bounds.center.x) <= .20f && Mathf.Abs(bounds.center.z) <= .20f))
+                throw new BuildFailedException($"The imported athlete must be about 1.8 m tall with its origin at its feet. Bounds {bounds}.");
+            Debug.Log(FormattableString.Invariant($"RGC_PLAYER_BOUNDS height_m={height:F3} feet_y_m={bounds.min.y:F3} file_scale={importer.fileScale:R}"));
             var animator = model.GetComponent<Animator>();
             bool valid = animator && animator.avatar && animator.avatar.isValid && animator.avatar.isHuman;
             Debug.Log($"RGC_PLAYER_GEOMETRY fielder_triangles={body+cap} batter_triangles={body+kit} humanoid_valid={valid}");
             if (!valid) Debug.LogWarning("The imported player avatar is invalid. Cricket poses can run, but Mixamo retargeting is unavailable.");
             return model;
+        }
+
+        private static Bounds ModelSpaceBounds(SkinnedMeshRenderer skin,Vector3 origin)
+        {
+            var mesh = skin.sharedMesh.bounds;
+            var bounds = new Bounds(skin.transform.TransformPoint(mesh.center) - origin,Vector3.zero);
+            for (int i = 0; i < 8; i++)
+            {
+                var corner = mesh.center + Vector3.Scale(mesh.extents,
+                    new Vector3((i & 1) == 0 ? -1 : 1,(i & 2) == 0 ? -1 : 1,(i & 4) == 0 ? -1 : 1));
+                bounds.Encapsulate(skin.transform.TransformPoint(corner) - origin);
+            }
+            return bounds;
         }
 
         private static AnimationClip FindClip(string name)

@@ -129,6 +129,11 @@ Write-Host $apkRecord.Line
 $playerGeometry = Select-String -LiteralPath $buildLog -Pattern '^RGC_PLAYER_GEOMETRY .+' | Select-Object -Last 1 -ExpandProperty Line
 if (-not $playerGeometry) { throw "No imported player triangle record. See $buildLog" }
 Write-Host $playerGeometry
+$playerBounds = Select-String -LiteralPath $buildLog -Pattern '^RGC_PLAYER_BOUNDS .+' | Select-Object -Last 1 -ExpandProperty Line
+$hudValidation = Select-String -LiteralPath $buildLog -Pattern '^RGC_HUD_VALIDATION broadcasts=1 canvases=1 cameras=1 input_systems=1 ongui=0\s*$' | Select-Object -Last 1 -ExpandProperty Line
+if (-not $playerBounds -or -not $hudValidation) { throw "Missing player bounds or HUD validation. See $buildLog" }
+Write-Host $playerBounds
+Write-Host $hudValidation
 Write-Host "Profile APK $apk"
 
 $adbPathList = @(& $adb devices -l)
@@ -166,18 +171,29 @@ $adbLogExit = $LASTEXITCODE
 $gamePid = & $adb @adbTarget shell pidof $package
 if ($adbLogExit -ne 0 -or -not $gamePid) { throw "The game process or launch log could not be confirmed. See $logcat" }
 
-$shotPath = Join-Path $project 'device-launch.png'
-$shot = Start-Process -FilePath $adb -ArgumentList @('-s', $serial, 'exec-out', 'screencap', '-p') -RedirectStandardOutput $shotPath -Wait -PassThru
-$png = [IO.File]::ReadAllBytes($shotPath)
-if ($shot.ExitCode -ne 0 -or $png.Length -lt 8 -or [BitConverter]::ToString($png, 0, 8) -ne '89-50-4E-47-0D-0A-1A-0A') { throw 'The launch screenshot failed.' }
-Write-Host "Screenshot $shotPath"
+function Save-DeviceScreenshot([string]$Name) {
+    $path = Join-Path $runDir ($Name + '.png')
+    $capture = Start-Process -FilePath $adb -ArgumentList @('-s', $serial, 'exec-out', 'screencap', '-p') -RedirectStandardOutput $path -WindowStyle Hidden -Wait -PassThru
+    if ($capture.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Screenshot failed for $Name." }
+    $png = [IO.File]::ReadAllBytes($path)
+    if ($png.Length -lt 8 -or [BitConverter]::ToString($png, 0, 8) -ne '89-50-4E-47-0D-0A-1A-0A') { throw "Invalid PNG for $Name at $path." }
+    Write-Host "Screenshot $path"
+}
+
 $pidPattern = (($gamePid -split '\s+' | Where-Object { $_ -match '^\d+$' }) -join '|')
 if (-not $pidPattern) { throw "Unable to identify the game process. See $logcat" }
 $crashes = Get-Content -LiteralPath $logcat | Where-Object { $_ -match "\s(?:$pidPattern)\s+\d+\s+[EF]\s+AndroidRuntime\s*:\s*(?:FATAL EXCEPTION|Process:)" -or $_ -match "AndroidRuntime\s*:\s*Process:\s*com\.drygonkiller\.realgroundcricket3d(?:,|\s|$)" }
 if ($crashes) { $crashes | Write-Host; throw "Logcat contains a crash record for the app. See $logcat" }
 Write-Host "Launch verified at the five-second check. Crash review log $logcat"
-Write-Host 'Game is on your phone. Use touch only. Win the toss in two T5 matches: pick Bat first once and Bowl first once.'
-Write-Host 'Check the menu and innings screens for ghost text. If Mixamo clips are installed, observe idle, run and celebration.'
+[void](Read-Host 'Leave the main menu visible on the phone, then press Enter for its screenshot')
+Save-DeviceScreenshot 'main-menu'
+[void](Read-Host 'Open Nets. When the Nets batting HUD and pitch are visible, press Enter for the screenshot')
+Save-DeviceScreenshot 'nets-batting'
+Write-Host 'Exit Nets. Use touch only and win the toss in two T5 matches. Choose Bat first once and Bowl first once.'
+[void](Read-Host 'During match batting, with the batting HUD and pitch visible, press Enter for the screenshot')
+Save-DeviceScreenshot 'match-batting'
+[void](Read-Host 'While bowling, select an over and leave the pitch aiming view open. Press Enter for the screenshot')
+Save-DeviceScreenshot 'bowling-view'
 [void](Read-Host 'Finish both matches, then press Enter to collect their performance reports')
 $chaseLog = Join-Path $runDir 'device-chase-logcat.txt'
 & $adb @adbTarget logcat -d -v threadtime -T $launchTime -s Unity | Set-Content -LiteralPath $chaseLog

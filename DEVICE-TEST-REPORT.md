@@ -1,5 +1,33 @@
 # Real Ground Cricket 3D — Device Test Report
 
+## December 1, 2026 (JST) — M2.1 checks and pending phone retest
+
+- **Starting commit** `56869a7ef5fc5b0cc78007b7eb575e6fa6c38653`. Changes are limited to player import, broadcast framing, HUD rendering and the checks for those defects.
+- **Oversized player** The M2 phone launch screenshot shows oversized red-trousered players and white shoes obscuring the field. Blender reimport measured the athlete from 0.025 m at the sole to 1.851 m at the top, with its origin at ground level. The raw FBX uses centimetre units and 100× node transforms. M2's local Unity importer had `useFileScale: 0` and recorded those 100× transforms without applying the expected file-unit conversion. M2.1 enables `ModelImporter.useFileScale`, keeps the importer scale factor at 1 and checks the imported height and foot origin before building. It reports `RGC_PLAYER_BOUNDS`. The crease camera uses that height, keeps the striker's shadows while suppressing its coloured mesh when batting from that view, and leaves the striker visible in other views. The menu starts from an elevated whole-stadium shot. Bowling aim, fielding and replay were checked against their pitch references.
+- **Ghost text** The M2 generated scene has one broadcast controller and one camera. Its only visible HUD comes from the runtime overlay canvas; no legacy `OnGUI` path or second app HUD renderer was found. The exact source of the reported on-phone double image is unconfirmed. M2.1 replaces runtime overlay creation with one scene-owned, pixel-perfect camera-space canvas. The generator and the player-build scene callback reject extra canvases or controllers and reject project or scene `OnGUI` handlers. The desktop script requires `RGC_HUD_VALIDATION`.
+- **Verification** Unity-targeted offline C# compilation, all 38 standalone NUnit cases, and PowerShell syntax and mocked screenshot checks passed. MatchLogic and its tests are unchanged. Unity Editor and ADB were not run for this hotfix.
+- **Phone proof pending** The next desktop run captures `main-menu.png`, `nets-batting.png`, `match-batting.png` and `bowling-view.png` in its run folder. Unity EditMode, APK size, launch, visual findings and post-match `RGC_DEVICE` records for M2.1 are pending. Confirm the build's imported bounds and HUD validation before using the new captures as evidence.
+
+### Praveen's playing verdict:
+
+
+## December 1, 2026 (JST) — M2 desktop build and initial phone check
+
+| Check | Observed result |
+| --- | --- |
+| Source and run | `56869a7ef5fc5b0cc78007b7eb575e6fa6c38653`, `Logs/desktop-device-20261201-172132`, Unity `6000.3.10f1`. |
+| Unity EditMode | 38 total, 38 passed, 0 failed. Verified from the XML. |
+| Android profile APK | Successful batch exit. `RGC_APK file=Builds/RealGroundCricket3D-profile.apk bytes=56685646`, matching the local APK. |
+| Geometry | `RGC_GEOMETRY stadium_imported_triangles=10304`. `RGC_PLAYER_GEOMETRY fielder_triangles=3176 batter_triangles=4488 humanoid_valid=False`. The M2 build reported the required avatar mapping `LeftUpperLeg` missing. |
+| Initial device check | The owner confirmed the build was installed and tested the T5/T10 menu, toss, Nets, a 131 kph delivery and dot-ball result. The saved phone launch screenshot shows the M2 menu and oversized models. |
+| T5 batting-first `RGC_DEVICE` | Unavailable in the retained run files. No measured FPS, p99, render-counter or full-match result reported. |
+| T5 bowling-first `RGC_DEVICE` | Unavailable in the retained run files. No measured FPS, p99, render-counter or full-match result reported. |
+
+### Praveen's playing verdict:
+
+Menu and match logic worked during the initial check. A giant pale player mesh hid most of the batting view. Text still appeared doubled in the gameplay recording.
+
+
 ## December 1, 2026 (JST) — Milestone 2 source checks
 
 | Check | Result |

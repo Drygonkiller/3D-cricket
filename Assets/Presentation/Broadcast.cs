@@ -9,12 +9,14 @@ using ShotResolution = RealGroundCricket.MatchLogic.Resolution;
 
 namespace RealGroundCricket.Presentation
 {
+    [DisallowMultipleComponent]
     public sealed partial class Broadcast : MonoBehaviour
     {
         public Camera television;
         public Renderer bigScreen;
         public Shader litShader;
         public GameObject playerModel;
+        public float playerHeight;
         public AnimationClip[] mixamoBases;
 
         private enum Phase { Toss, TossChoice, Summary, OverSelect, Aim, WalkBack, RunUp, Pitch, Shot, Replay, Signal, Result }
@@ -22,8 +24,8 @@ namespace RealGroundCricket.Presentation
         private static readonly Vector3 RunningEnd = new Vector3(-.47f, 0, -8.83f);
         private static readonly Vector3 BowlingEnd = new Vector3(-.34f, 0, -9.56f);
         private static readonly Vector3 RunUpStart = new Vector3(-.42f, 0, -22.8f);
-        private static readonly Vector3 Cam = new Vector3(.55f, 4.15f, -26f);
-        private static readonly Vector3 Focus = new Vector3(0, 1, 7f);
+        public static readonly Vector3 MenuEye = new Vector3(Ground.SquareBoundary * 1.24f, 59, -88);
+        public const float MenuFieldOfView = 52;
         private const float PitchRate = .87f;
         private const float ReplayRate = .40f;
         private const float ReleasePose = .64f;
@@ -50,6 +52,7 @@ namespace RealGroundCricket.Presentation
         private int finger = -1;
         private bool swiped, contactPlayed, gappedFrame;
         private bool tossWon;
+        private bool creaseView;
         private uint nextSession;
         private string logs;
         private ProfilerRecorder drawCalls, triangles;
@@ -122,7 +125,6 @@ namespace RealGroundCricket.Presentation
 
         private void OnDestroy()
         {
-            if (hudCanvas) Destroy(hudCanvas.gameObject);
             drawCalls.Dispose(); triangles.Dispose();
             striker?.Dispose(); partner?.Dispose(); bowler?.Dispose();
             umpire?.Dispose(); squareUmpire?.Dispose();
@@ -207,10 +209,16 @@ namespace RealGroundCricket.Presentation
         {
             phase = next; timer = 0; hudDirty = true;
             if (next != Phase.Pitch && next != Phase.Shot && next != Phase.Replay) ball.gameObject.SetActive(false);
+            if (next == Phase.Toss)
+            {
+                television.transform.SetPositionAndRotation(MenuEye,Quaternion.LookRotation(-MenuEye));
+                television.fieldOfView = MenuFieldOfView;
+            }
         }
 
         private void Update()
         {
+            creaseView = false;
             float dt = Time.unscaledDeltaTime;
             timer += Mathf.Min(.09f, dt);
             crowd = Mathf.MoveTowards(crowd, 0, dt * .30f);
@@ -227,19 +235,20 @@ namespace RealGroundCricket.Presentation
             switch (phase)
             {
                 case Phase.Toss: case Phase.TossChoice: case Phase.Summary:
-                    CameraTo(new Vector3(43, 34, -53), Vector3.zero, 54, dt); break;
+                    CameraTo(MenuEye, Vector3.zero, MenuFieldOfView, dt); break;
                 case Phase.OverSelect: case Phase.Aim:
-                    CameraTo(new Vector3(0, 24, -13), new Vector3(0, 0, 3), 36, dt);
+                    CameraTo(new Vector3(0, Ground.PitchLength * 1.18f, -Ground.PitchLength * .65f),
+                        new Vector3(0, 0, Ground.Bat * .35f), 36, dt);
                     if (phase == Phase.Aim) TrackAim();
                     break;
                 case Phase.WalkBack:
                     ball.gameObject.SetActive(false);
                     bowler.Set(Vector3.Lerp(BowlingEnd, RunUpStart, timer / .85f), Vector3.back, Pose.Walk, timer);
-                    CameraTo(Cam, Focus, 43, dt);
+                    CreaseCamera(dt);
                     if (timer >= .85f) Stage(Phase.RunUp);
                     break;
                 case Phase.RunUp:
-                    CameraTo(Cam, Focus, 43, dt);
+                    CreaseCamera(dt);
                     float run = Mathf.Min(timer / RunUp, 1);
                     bowler.Set(Vector3.Lerp(RunUpStart, BowlingEnd, run), Vector3.forward,
                         run > .79f ? Pose.Deliver : Pose.Run, run > .79f ? (run - .79f) / .21f * ReleasePose : timer);
@@ -259,7 +268,7 @@ namespace RealGroundCricket.Presentation
                     else if (run >= 1) { speed = flight.Delivery.Kph; Stage(Phase.Pitch); }
                     break;
                 case Phase.Pitch:
-                    CameraTo(Cam, Focus, 43, dt);
+                    CreaseCamera(dt);
                     float pitchTime = timer * PitchRate;
                     if (outcome == null && !match.IsBowling) TrackTouch();
                     PlayPitch(pitchTime);
@@ -280,14 +289,15 @@ namespace RealGroundCricket.Presentation
                     if (replay < 0 || outcome.AfterBat.Count == 0)
                     {
                         PlayPitch(flight.ContactSeconds + replay);
-                        CameraTo(new Vector3(6, 2.9f, 2), new Vector3(0, 1, Ground.Bat), 44, dt);
+                        CameraTo(new Vector3(playerHeight * 3.3f, playerHeight * 1.65f, Ground.Bat - playerHeight * 3.7f),
+                            new Vector3(0, playerHeight * .56f, Ground.Bat), 44, dt);
                     }
                     else PlayShot(Mathf.Min(outcome.Duration, replay), dt, true);
                     if (replay >= Mathf.Max(.30f, outcome.Duration)) Stage(Phase.Signal);
                     break;
                 case Phase.Signal:
                     ball.gameObject.SetActive(false);
-                    CameraTo(Cam, Focus, 43, dt);
+                    CreaseCamera(dt);
                     umpire.Set(new Vector3(.32f,0,-11.9f), Vector3.forward, SignalPose(outcome.Score), timer);
                     if (outcome.Score.Wicket != Dismissal.None)
                         bowler.Set(BowlingEnd + Vector3.forward, Vector3.forward,
@@ -299,8 +309,9 @@ namespace RealGroundCricket.Presentation
                         else NextBall();
                     }
                     break;
-                case Phase.Result: CameraTo(new Vector3(28, 21,-46), Vector3.zero, 53, dt); break;
+                case Phase.Result: CameraTo(MenuEye, Vector3.zero, MenuFieldOfView, dt); break;
             }
+            striker.HideInBattingView(creaseView && !match.IsBowling);
             RefreshHud();
         }
 
@@ -378,10 +389,11 @@ namespace RealGroundCricket.Presentation
             if (!replay && !contactPlayed) { sound.PlayHit(); contactPlayed = true; }
             PlaceBall(p);
             var flat = new Vector3(p.x, 0, p.z) - Striking;
-            var side = Vector3.Cross(flat.normalized, Vector3.up);
-            if (!replay && seconds < .22f) CameraTo(Cam, Focus, 43, dt);
-            else CameraTo(p - flat.normalized * (replay ? 7 : 14) + side * 6 + Vector3.up * (replay ? 4 : 8),
-                p + flat.normalized * 5, 51, dt);
+            var directionFromCrease = flat.sqrMagnitude > .01f ? flat.normalized : Vector3.back;
+            var side = Vector3.Cross(directionFromCrease, Vector3.up);
+            if (!replay && seconds < .22f) CreaseCamera(dt);
+            else CameraTo(p - directionFromCrease * (replay ? 7 : 14) + side * 6 +
+                Vector3.up * playerHeight * (replay ? 2.2f : 4.4f), p + directionFromCrease * 5, 51, dt);
         }
 
         private void ShowSignal()
@@ -414,6 +426,14 @@ namespace RealGroundCricket.Presentation
         }
 
         private void PlaceBall(Vector3 p) { ball.gameObject.SetActive(true); ball.position = p; }
+
+        private void CreaseCamera(float dt)
+        {
+            creaseView = true;
+            var eye = new Vector3(playerHeight * .42f, playerHeight * 2.34f, RunUpStart.z - playerHeight * 5.1f);
+            var target = new Vector3(0, playerHeight * .56f, Ground.Bat - playerHeight * .9f);
+            CameraTo(eye, target, 43, dt);
+        }
 
         private void CameraTo(Vector3 position, Vector3 target, float zoom, float dt)
         {

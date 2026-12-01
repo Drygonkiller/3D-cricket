@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using RealGroundCricket.MatchLogic;
 using HudText = UnityEngine.UI.Text;
@@ -25,7 +24,7 @@ namespace RealGroundCricket.Presentation
         private readonly List<Image> hudFills = new List<Image>();
         private readonly List<Button> hudButtons = new List<Button>();
         private int usedLabels, usedFills, usedButtons;
-        private Canvas hudCanvas;
+        public Canvas hudCanvas;
         private RectTransform hudRoot, timingCursor;
         private Font hudFont;
         private Rect hudSafeArea;
@@ -41,7 +40,7 @@ namespace RealGroundCricket.Presentation
             {
                 float ratio = Mathf.Min(safe.width / 960, safe.height / 540);
                 if (ratio <= 0 || screen.x <= 0 || screen.y <= 0) return;
-                if (!hudCanvas) CreateHud();
+                if (!hudRoot) InitializeHud();
                 hudCanvas.scaleFactor = ratio;
                 hudRoot.anchorMin = new Vector2(safe.xMin / screen.x, safe.yMin / screen.y);
                 hudRoot.anchorMax = new Vector2(safe.xMax / screen.x, safe.yMax / screen.y);
@@ -81,20 +80,12 @@ namespace RealGroundCricket.Presentation
             if (aimMarker) MoveAimMarker();
         }
 
-        private void CreateHud()
+        private void InitializeHud()
         {
-            var overlay = new GameObject("Broadcast HUD", typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster));
-            hudCanvas = overlay.GetComponent<Canvas>();
-            hudCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            if (!hudCanvas) throw new InvalidOperationException("Generate the stadium scene with its broadcast HUD before playing.");
             hudRoot = new GameObject("Safe area", typeof(RectTransform)).GetComponent<RectTransform>();
-            hudRoot.SetParent(overlay.transform, false);
+            hudRoot.SetParent(hudCanvas.transform, false);
             hudFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            if (!EventSystem.current)
-            {
-                var input = new GameObject("Broadcast UI input", typeof(EventSystem), typeof(StandaloneInputModule));
-                input.transform.SetParent(transform, false);
-                input.GetComponent<EventSystem>().sendNavigationEvents = false;
-            }
         }
 
         private void ShowToss(float w,float h)
