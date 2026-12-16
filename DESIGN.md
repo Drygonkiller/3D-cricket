@@ -17,7 +17,7 @@ must be in the build.
 2. Batting — DONE below (swipe controls, timing, shots)
 3. Bowling — DONE below (run-up, aim, ball types)
 4. Fielding — DONE below (chase, catch, run-out)
-5. Match flow — later
+5. Match flow — DONE below (T5, chase, Super Over)
 6. Ending — later
 7. Presentation — later
 8. Budgets — later
@@ -359,5 +359,85 @@ must be in the build.
 - [ ] Boundary slide saves 2 runs instead of 4 when it succeeds.
 - [ ] Celebrations last ≤ 3 s; claps, keeper shuffle, grass stains all present.
 
+---
 
-Status: Sections 1-4 published. Next: Section 5 Match flow.
+## 5. Match flow — T5: five overs, chase the target
+
+### 5.1 Format (T5 — short, sharp, always a result)
+- Each side bats for 5 overs: 30 balls per innings, 60 balls in a full match.
+- A full match lasts 10–12 minutes including the innings break — never longer.
+- First innings sets the target; second innings chases it. No second chance,
+  no rematch inside the same match.
+- All 11 players bat if needed; the innings ends after 5 overs or 10 wickets,
+  whichever comes first.
+
+### 5.2 Innings 1 — setting the target
+- Team A bats first, 5 overs. Every run counts toward the target Team B must
+  chase: target = Team A score + 1 run.
+- After the 5th over (or the 10th wicket), the innings break screen appears
+  for 5 seconds: "TARGET: 47 — Required: 9.4 per over".
+- The score bug during innings 1 shows runs/wickets, overs bowled, and run
+  rate — no target yet, because there is none.
+
+### 5.3 Innings 2 — the chase
+- Team B bats, chasing the target in 5 overs.
+- The score bug now shows the target, runs needed, balls left, and required
+  run rate — updated after every ball, never stale by more than 0.5 seconds.
+- If Team B passes the target: match ends at once, "won by 3 wickets" (wickets
+  in hand) — no extra balls bowled.
+- If Team B is bowled out below the target: Team A wins by runs.
+- If the scores finish level after 5 overs: TIE → Super Over (see 5.6).
+
+### 5.4 Score bug (top-left, always visible)
+- Line 1: team short names and score — "IND 42/2" — batting team in green.
+- Line 2: overs — "3.2/5" — plus current run rate "8.4" and, in the chase,
+  required rate "9.4" and "5 needed off 10 balls".
+- Line 3 (small): batsmen scores — "Rohit 18(11) • Rahul 9(7)" — and bowler
+  figures — "Bumrah 1-12 (2 ov)".
+- The bug never covers the ball, the batsman, or the stumps — it sits in the
+  top-left corner, 10% of the screen width.
+
+### 5.5 Over summary card (after each over, 3 seconds)
+- A card slides up after the 6th ball of every over: runs scored in the over,
+  wickets lost, best shot of the over (e.g. "Best: lofted six, 4th ball"), and
+  the bowler's figures so far.
+- The card disappears by itself after 3 seconds or with one tap — it never
+  blocks the next over.
+- After the 5th over of an innings, the card becomes the innings summary
+  instead (total, top scorer, best bowler).
+
+### 5.6 Tie = Super Over (1 over each, sudden death)
+- If scores are level after 5 overs, a Super Over is played: each side bats
+  1 over (6 balls), highest score wins.
+- The Super Over reuses all the same rules — same timing windows, same
+  fielding, same running — nothing new to learn.
+- If the Super Over is also tied, the team that hit more sixes in the whole
+  match wins; if still tied, more fours; if still tied, the match is a draw
+  and both teams share the result screen.
+- Super Over takes 2–3 minutes. No D/L, no rain, no abandoned matches — ever.
+
+### 5.7 Small details — match flow must feel real (do not skip)
+- The big stadium scoreboard updates in sync with the score bug — same score,
+  same over, within 0.5 seconds.
+- Batsmen cross on odd runs (1 or 3); the strike changes and the new striker's
+  name flashes on the score bug for 1 second.
+- A new batsman walks in from the pavilion with his name on screen for 2
+  seconds ("Rahul walks in — 0(0)").
+- At the innings break, the 12th man runs drinks out to the fielders.
+- The crowd's noise follows the match: louder when the required rate climbs,
+  silent for 2 seconds before the last ball of a close chase.
+- The umpire signals a four (both arms out) and a six (both arms up) for 1
+  second, in time with the score bug updating.
+
+### 5.8 Acceptance checks (how we know Section 5 is done right)
+- [ ] A full T5 match is 5 overs per side, 10–12 minutes total.
+- [ ] Target = innings 1 score + 1; chase ends the moment the target is passed.
+- [ ] Score bug shows runs, wickets, overs, run rate, required rate, target —
+  all correct after every ball.
+- [ ] Over summary card shows runs, wickets, best shot; auto-closes in 3 s.
+- [ ] Tie triggers a Super Over; second tie goes to sixes, then fours.
+- [ ] Stadium scoreboard and score bug always agree within 0.5 s.
+- [ ] New batsman walk-in, strike change, umpire signals all work.
+
+
+Status: Sections 1-5 published. Next: Section 6 Ending.
