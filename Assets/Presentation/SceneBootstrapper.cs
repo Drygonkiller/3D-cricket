@@ -1,5 +1,6 @@
 using UnityEngine;
 using RealGroundCricket.MatchLogic;
+using RealGroundCricket.Presentation;
 
 namespace RealGroundCricket.Scene
 {
@@ -208,6 +209,9 @@ namespace RealGroundCricket.Scene
             rb.useGravity = false;
             rb.isKinematic = true;
             rb.interpolation = RigidbodyInterpolation.None;
+
+            // Attach the ball flight controller so deliveries and shots move the ball.
+            ball.AddComponent<BallController>();
         }
 
         private void SetupBatter(GameObject root)
