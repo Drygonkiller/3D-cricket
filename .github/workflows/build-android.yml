@@ -1,0 +1,42 @@
+name: Build Android APK
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  build:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Free disk space for Android build
+        uses: jlumbroso/free-disk-space@v1.3.1
+      - name: Check out project
+        uses: actions/checkout@v4
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-Android-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-Android-
+      - name: Build APK with Unity
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: Android
+          unityVersion: 6000.3.10f1
+          buildMethod: RealGroundCricket.Editor.BuildHelper.BuildAndroidApk
+      - name: Upload APK as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RealGroundCricket-APK
+          path: Builds/Android/RealGroundCricket.apk
+      - name: Publish APK to Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Real Ground Cricket 3D — cloud build ${{ github.run_number }}
+          files: Builds/Android/RealGroundCricket.apk
