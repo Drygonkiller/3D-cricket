@@ -257,6 +257,9 @@ namespace RealGroundCricket.Scene
             logicGO.AddComponent<Bowling>();
             logicGO.AddComponent<Batting>();
             logicGO.AddComponent<MatchController>();
+
+            // Touch/mouse controls (tap = release/defend, swipe = shot).
+            logicGO.AddComponent<SwipeInput>();
         }
 
         private static Material CreateMaterial(string name, Color color, float smoothness = 0.3f, float metallic = 0f)
