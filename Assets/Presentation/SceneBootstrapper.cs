@@ -260,6 +260,9 @@ namespace RealGroundCricket.Scene
 
             // Touch/mouse controls (tap = release/defend, swipe = shot).
             logicGO.AddComponent<SwipeInput>();
+
+            // On-screen score bug, grade popup and match messages.
+            logicGO.AddComponent<Hud>();
         }
 
         private static Material CreateMaterial(string name, Color color, float smoothness = 0.3f, float metallic = 0f)
