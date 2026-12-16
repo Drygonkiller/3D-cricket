@@ -1,4 +1,4 @@
-# Real Ground Cricket 3D — FIRST BUILD: tests -> APK -> install on phone -> evidence -> review pack
+# Real Ground Cricket 3D - FIRST BUILD: tests -> APK -> install on phone -> evidence -> review pack
 # HOW TO RUN: right-click this file -> "Run with PowerShell" as Administrator (one time).
 # The script does everything else. Do NOT run Unity or ADB by hand.
 # Unity 6000.3.10f1 + Android Build Support must already be installed (Unity Hub).
@@ -15,7 +15,7 @@ $ZipPath     = Join-Path $Desktop "RealGround-ReviewPack-Fresh1.zip"
 New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
 New-Item -ItemType Directory -Force -Path $PackDir | Out-Null
 
-Write-Host "=== Real Ground Cricket 3D — First build ===" -ForegroundColor Cyan
+Write-Host "=== Real Ground Cricket 3D - First build ===" -ForegroundColor Cyan
 Write-Host "Project: $ProjectRoot"
 
 # ---------- Find Unity ----------
@@ -53,7 +53,7 @@ if (Test-Path $TestXml) {
     Note "Tests: $passed passed, $failures failed, $total total"
     $testsPassed = ($failures -eq 0 -and $total -gt 0)
 } else {
-    Note "Tests: NO test results file — Unity may have failed to start. See $TestLog"
+    Note "Tests: NO test results file - Unity may have failed to start. See $TestLog"
 }
 if (-not $testsPassed) {
     Note "STOPPED: tests did not pass. Fix the failing tests before building the APK."
@@ -69,7 +69,7 @@ $BuildLog = Join-Path $LogsDir "Unity-Build.log"
     -logFile $BuildLog | Out-Null
 if (-not (Test-Path $ApkPath)) {
     Note "STOPPED: no APK was built. See $BuildLog"
-    throw "APK build failed — no APK at $ApkPath"
+    throw "APK build failed - no APK at $ApkPath"
 }
 $ApkMB = [math]::Round((Get-Item $ApkPath).Length / 1MB, 1)
 Note "APK built: $ApkPath ($ApkMB MB)"
@@ -110,7 +110,7 @@ $rec | Wait-Process -Timeout 20 -ErrorAction SilentlyContinue
 & $Adb logcat -d > (Join-Path $PackDir "logcat.txt")
 $logcat = Get-Content (Join-Path $PackDir "logcat.txt") -ErrorAction SilentlyContinue
 $fatal = $logcat | Where-Object { $_ -match "FATAL EXCEPTION" }
-if ($fatal) { Note "WARNING: FATAL EXCEPTION found in logcat — the game crashed. See logcat.txt" }
+if ($fatal) { Note "WARNING: FATAL EXCEPTION found in logcat - the game crashed. See logcat.txt" }
 else { Note "Logcat: no FATAL EXCEPTION." }
 Note "Evidence captured."
 
@@ -118,14 +118,14 @@ Note "Evidence captured."
 Note ""
 Note "--- Step 6: Review pack on Desktop ---"
 $reportText = @"
-# Real Ground Cricket 3D — First Build Review Pack
+# Real Ground Cricket 3D - First Build Review Pack
 - Unity: 6000.3.10f1
 - Tests: see Step 1 above
 - APK: RealGroundCricket.apk ($ApkMB MB)
 - Installed on phone: yes (adb install -r)
 - Launched: yes
-- FATAL EXCEPTION in logcat: $(if ($fatal) { "YES — see logcat.txt" } else { "no" })
-- FPS (RGC_DEVICE line): not logged by this build yet — add in a later milestone.
+- FATAL EXCEPTION in logcat: $(if ($fatal) { "YES - see logcat.txt" } else { "no" })
+- FPS (RGC_DEVICE line): not logged by this build yet - add in a later milestone.
 
 ## Owner's playing verdict:
 (Write here after playing: does it feel like cricket? What is wrong?)
