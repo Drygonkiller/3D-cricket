@@ -62,6 +62,18 @@ namespace RealGroundCricket.Scene
         private const string LOGIC_NAME = "MatchLogic";
         private const string BALL_NAME = "CricketBall";
 
+        /// <summary>
+        /// Auto-start: if the project has no SceneBootstrapper in the scene (the build
+        /// uses an empty Main.unity), create one before the scene loads so the whole
+        /// stadium, match logic, ball, input and HUD build themselves at runtime.
+        /// </summary>
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        private static void AutoStart()
+        {
+            if (FindFirstObjectByType<SceneBootstrapper>() != null) return;
+            new GameObject("SceneBootstrapper").AddComponent<SceneBootstrapper>();
+        }
+
         private void Start()
         {
             if (!buildOnStart) return;
