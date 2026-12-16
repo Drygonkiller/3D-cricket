@@ -16,7 +16,7 @@ must be in the build.
 1. Opening — DONE below (menu, stadium, toss)
 2. Batting — DONE below (swipe controls, timing, shots)
 3. Bowling — DONE below (run-up, aim, ball types)
-4. Fielding — later
+4. Fielding — DONE below (chase, catch, run-out)
 5. Match flow — later
 6. Ending — later
 7. Presentation — later
@@ -271,4 +271,93 @@ must be in the build.
 - [ ] Ball speed shows on the score bug after every ball.
 - [ ] Shine-ball, foot marks, hush and ball-boy handover all visible.
 
-Status: Sections 1-3 published. Next: Section 4 Fielding.
+---
+
+## 4. Fielding — chase, catch, run-out
+
+### 4.1 The field (9 fielders + keeper, from the field setting)
+- 11 players on the field: 1 bowler, 1 wicket-keeper, 9 fielders.
+- Field positions come from the field setting chosen before the over: attacking
+  (3 slips, gully, short leg), balanced (2 slips, point, cover, mid-off,
+  mid-on, fine leg, third man), or defensive (no slips, deep fielders on the
+  boundary).
+- Every fielder stands at a marked spot — never in a random place, never two
+  fielders on top of each other. The spots are shown for 1 second when the
+  over starts, then the fielders jog to them in 2 seconds.
+- The keeper stands 1 metre behind the stumps for fast bowling, 5 metres back
+  for spin, crouched and ready.
+
+### 4.2 Chase — fielder runs to the ball with real speed
+- When the ball is hit along the ground, the nearest fielder runs to cut it off.
+- Fielder running speed: 7 metres per second — a ball hit at 20 m/s beats him
+  to the rope unless he starts within 10 metres of the ball's line.
+- The fielder runs in a straight line to where the ball WILL be, not where it
+  is now (he reads the line, like a real fielder).
+- Dive when close: if the fielder gets within 2 metres of the ball, he dives
+  — dust puff, grass stain on his shirt, ball stopped dead. A dive saves 1 run
+  half the time and stops a certain boundary 1 time in 3.
+- If the ball beats the fielder to the rope, it is 4 runs — no chasing after it.
+
+### 4.3 Catch — timing circle mini-game on high balls
+- When the ball goes in the air, a timing circle appears over the fielder
+  under it: a ring shrinking toward a white circle.
+- The player taps CATCH when the ring is inside the white circle (within
+  ±150 ms) — the catch is taken cleanly, fielder holds the ball up.
+- Tap too early or too late: the ball bursts through his hands and drops —
+  dropped catch, batsman survives, and the crowd groans.
+- Easy catches (ball straight to the fielder, slow) have a wide white circle;
+  hard catches (running, diving, or at the boundary) have a narrow circle.
+- A catch at the boundary: if the fielder's foot touches the rope while
+  holding the ball, it is 6 runs, not a wicket — the rope line glows red in
+  the replay.
+
+### 4.4 Run-out — throw to the stumps
+- After the batsmen run, the fielder picks up the ball and throws at the
+  stumps at the end the batsman is running to.
+- Throw speed: 25 m/s. The ball's flight time is real — the player can see
+  whether the batsman will make it.
+- Keeper collects the throw 0.5 metres in front of the stumps and breaks them
+  in one motion; the bails fly off and light up red for 0.5 seconds.
+- If the batsman is inside his crease when the bails come off, he is safe —
+  the umpire shakes his head and the game goes on.
+- Direct hit (throw hits the stumps without the keeper touching it): bails
+  fly, 0.5 seconds faster than a keeper collection — the batsman has less time.
+
+### 4.5 Boundary save — fielder slides at the rope
+- If the ball is heading for the rope and a fielder is within 5 metres of it,
+  he slides feet-first at the rope, kicking up a line of grass and dirt.
+- A successful slide stops the ball 1 metre inside the rope — 2 runs instead
+  of 4, and the crowd applauds.
+- A slide that starts too late: the fielder's foot slides over the rope while
+  touching the ball — 4 runs, and the replay shows the foot on the line.
+
+### 4.6 Celebrations
+- Wicket: the bowler runs with both arms up, fielders rush in from 10 metres
+  away, high-fives all round, crowd roars for 3 seconds.
+- Big catch: the fielder holds the ball high, jumps once, teammates pat his
+  back.
+- Run-out: the fielder who threw points at the stumps, keeper raises the ball.
+- Celebrations last 3 seconds maximum, then the game moves on — no long
+  cutscene ever blocks the next ball.
+
+### 4.7 Small details — fielding must feel real (do not skip)
+- Fielder claps twice to encourage the bowler before every ball.
+- Keeper crouches low and shuffles side to side as the bowler runs in.
+- Slip fielders rub their hands together before the ball is bowled.
+- Grass stains stay on a fielder's shirt for the rest of the innings after a
+  dive — the stain does not wash off between overs.
+- Every fielder's shadow moves with the sun across the match (see Section 7).
+- The 12th man stands at the boundary with towels and drinks, waving at the
+  crowd between overs.
+
+### 4.8 Acceptance checks (how we know Section 4 is done right)
+- [ ] 9 fielders + keeper stand at the right spots for each field setting.
+- [ ] Fielder chase speed is 7 m/s and dives happen within 2 m of the ball.
+- [ ] Catch timing circle works: ±150 ms tap = catch, mistimed tap = drop.
+- [ ] Boundary foot-on-rope is 6 runs, shown clearly in the replay.
+- [ ] Run-out: throw at 25 m/s, bails fly, safe/not-out judged correctly.
+- [ ] Boundary slide saves 2 runs instead of 4 when it succeeds.
+- [ ] Celebrations last ≤ 3 s; claps, keeper shuffle, grass stains all present.
+
+
+Status: Sections 1-4 published. Next: Section 5 Match flow.
