@@ -18,7 +18,7 @@ must be in the build.
 3. Bowling — DONE below (run-up, aim, ball types)
 4. Fielding — DONE below (chase, catch, run-out)
 5. Match flow — DONE below (T5, chase, Super Over)
-6. Ending — later
+6. Ending — DONE below (result, highlights, scorecard)
 7. Presentation — later
 8. Budgets — later
 
@@ -439,5 +439,76 @@ must be in the build.
 - [ ] Stadium scoreboard and score bug always agree within 0.5 s.
 - [ ] New batsman walk-in, strike change, umpire signals all work.
 
+---
 
-Status: Sections 1-5 published. Next: Section 6 Ending.
+## 6. Ending — result, heroes, and the next match
+
+### 6.1 Result screen (the moment the match ends)
+- The result appears in big letters across the centre of the screen within
+  1 second of the last ball: WIN in green, LOSE in red, TIE in gold.
+- Under it, the margin in plain words: "won by 12 runs" or "won by 3 wickets"
+  or "Match tied — Super Over won by 4 runs".
+- The winning team's colour washes across the screen; the losing team's
+  colour fades to grey.
+- The result screen never appears before the last ball is dead — no early
+  result, even if the target is passed (the winning run must be completed).
+
+### 6.2 Man of the match
+- One player is picked automatically: the best batsman (most runs, then
+  highest strike rate) or the best bowler (most wickets, then fewest runs) —
+  whichever performance is bigger by the match rating formula.
+- A photo-style card shows the player, his team, and his figures: "Rohit —
+  34(19), 4 fours, 2 sixes" or "Bumrah — 3-14 (2 overs)".
+- The card slides in 1 second after the result, with a gold border and a
+  small trophy icon. It stays until the player taps a button.
+
+### 6.3 Highlights reel (best 3 shots, slow motion)
+- The game picks the best 3 moments automatically: the biggest six, the best
+  catch, and the best wicket (or the best 3 shots if no wickets fell).
+- Each highlight replays in slow motion for 3 seconds with the broadcast
+  camera angle, then cuts to the next.
+- The reel is skippable with one tap at any time — no forced watching.
+- After the reel, the full scorecard button appears.
+
+### 6.4 Full scorecard
+- Every batsman: runs, balls, fours, sixes, and how he got out ("c Smith
+  b Bumrah", "run out", "not out").
+- Every bowler: overs, runs, wickets, economy.
+- Fall of wickets: "12-1 (Rahul, 1.2 ov), 28-2 (Kohli, 2.5 ov)".
+- The scorecard scrolls if it is longer than the screen — all 11 batsmen and
+  all bowlers are listed, none hidden.
+- A "SHARE" button copies the result as text ("IND 58/3 beat PAK 57/6 by
+  7 wickets — Real Ground Cricket 3D").
+
+### 6.5 Buttons after the match
+- REMATCH (biggest, filled): same teams, same venue, straight to the toss in
+  3 seconds.
+- NEXT MATCH: new opponent, new venue, new toss.
+- HOME: back to the home menu over the stadium shot (see Section 1).
+- All three buttons work from the result screen and from the scorecard.
+
+### 6.6 Small details — the ending must feel real (do not skip)
+- Confetti in the winning team's colours falls over the ground for 5 seconds
+  on a win — from the stands, not from nowhere.
+- Players from both teams shake hands in a line at the end, 4 seconds.
+- The losing captain walks off slowly, head down, bat under his arm.
+- The crowd chants the winning team's name for 5 seconds ("In-di-a!
+  In-di-a!").
+- On a series win (3rd win in a row against the same opponent), a short
+  trophy-lift cutscene plays: captain lifts the trophy, team jumps, 5 seconds,
+  skippable.
+- The stadium lights dim by half 10 seconds after the result, as if the
+  ground is closing for the night.
+
+### 6.7 Acceptance checks (how we know Section 6 is done right)
+- [ ] Result (WIN / LOSE / TIE) shows within 1 s of the last ball, with the
+  correct margin in words.
+- [ ] Man of the match card picks the right player and shows correct figures.
+- [ ] Highlights reel shows the best 3 moments, 3 s each, skippable.
+- [ ] Full scorecard lists all batsmen, all bowlers, and fall of wickets.
+- [ ] REMATCH, NEXT MATCH and HOME all work from result and scorecard.
+- [ ] Confetti, handshakes, losing captain walk-off and crowd chant all play.
+- [ ] Trophy cutscene plays only on a 3rd straight win, and is skippable.
+
+
+Status: Sections 1-6 published. Next: Section 7 Presentation.
