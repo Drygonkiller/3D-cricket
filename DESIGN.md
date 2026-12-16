@@ -20,7 +20,7 @@ must be in the build.
 5. Match flow — DONE below (T5, chase, Super Over)
 6. Ending — DONE below (result, highlights, scorecard)
 7. Presentation — DONE below (cameras, replays, sound)
-8. Budgets — later
+8. Budgets — DONE below (hard performance limits)
 
 ---
 
@@ -587,5 +587,66 @@ must be in the build.
 - [ ] Camera flashes, wire shadow, stump-mic "thock" and light change all
   visible/audible in the phone video.
 
+---
 
-Status: Sections 1-7 published. Next: Section 8 Budgets.
+## 8. Budgets — performance rules (hard limits, not wishes)
+
+### 8.1 Rendering budgets
+- Total triangles in a match scene: under 180,000 — players, stadium, crowd,
+  pitch, and props all together. If the scene is over budget, crowd detail is
+  cut first, never the players or the pitch.
+- Draw calls: 150 maximum per frame. Batch the crowd, batch the stands, batch
+  the advertising boards — one material per batch.
+- Shadows: one directional shadow map only (the sun). No per-player shadow
+  maps, no real-time shadows on the crowd.
+- Textures: no texture bigger than 2048x2048; the outfield grass texture is
+  1024x1024 and tiles.
+
+### 8.2 Frame rate (measured on the real phone, not in the editor)
+- Target: 60 fps on the Samsung Galaxy A25 (SM-A253C) for the whole match.
+- Hard floor: never below 55 fps, even in crowd shots with confetti falling.
+- If fps drops below 55 for more than 2 seconds, the game drops crowd
+  animation distance automatically (far stands freeze, near stands keep
+  moving) and logs the drop.
+- Frame rate is measured with the RGC_DEVICE fps counter and written into the
+  review pack log — a claim of "60 fps" without the log means nothing.
+
+### 8.3 Size and loading budgets
+- APK size target: 120 MB maximum. If the build is bigger, textures are
+  compressed first, audio second, models never.
+- App open to stadium shot: 1 second maximum.
+- PLAY tap to toss: 2 seconds maximum.
+- Toss to first ball: 15 seconds total from app tap (see Section 1).
+- No loading screen longer than 2 seconds anywhere in the game.
+
+### 8.4 Battery and memory budgets
+- One full T5 match (10–12 minutes): 8% battery drain maximum on the
+  Galaxy A25, measured from 100% with the screen at 50% brightness.
+- Memory: 1.2 GB maximum while playing. If memory passes 1.0 GB, crowd
+  textures are unloaded from the far stands first.
+- The game never runs in the background: when the player leaves the app, the
+  match pauses and the frame rate drops to 0 within 1 second.
+
+### 8.5 Device test rules (every milestone, no exceptions)
+- EditMode tests pass (all of them — a single failure blocks the milestone).
+- APK installs with `adb install -r` directly on the Galaxy A25 — no sideload
+  tricks, no emulator-only proof.
+- The review pack contains: TEST-REPORT.md, phone screenshots, adb
+  screenrecord video of a full match, logcat, and the fps log.
+- The review pack is checked against THIS design, section by section, with
+  the acceptance checklists (Sections 1.6, 2.10, 3.8, 4.8, 5.8, 6.7, 7.7,
+  8.6) ticked off one by one. An unchecked box is not "done".
+
+### 8.6 Acceptance checks (how we know Section 8 is done right)
+- [ ] Total triangles counted in the log: under 180,000.
+- [ ] Draw calls counted in the log: 150 or fewer.
+- [ ] Fps log shows 60 fps, never below 55, on the Galaxy A25.
+- [ ] APK weighed: 120 MB or less.
+- [ ] Loading times measured: open ≤ 1 s, PLAY to toss ≤ 2 s, first ball ≤ 15 s.
+- [ ] Battery drain for one full match: 8% or less.
+- [ ] Memory while playing: 1.2 GB or less.
+- [ ] Review pack contains tests, APK install proof, screenshots, video,
+  logcat and fps log — all checked against this design.
+
+
+Status: ALL SECTIONS PUBLISHED (1-8). Design complete — ready for the Codex build prompt.
