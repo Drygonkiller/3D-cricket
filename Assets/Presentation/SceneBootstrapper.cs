@@ -104,7 +104,11 @@ namespace RealGroundCricket.Scene
             SetupBatter(root);
             SetupBowler(root);
 
-            SetupMatchLogic();
+            MatchController match = SetupMatchLogic();
+
+            // No menu/toss yet (Section 1 comes in a later step): start the first innings
+            // at once. Without this the match stays in NotStarted and nothing ever happens.
+            match.StartMatch();
 
             Debug.Log("[SceneBootstrapper] Cricket scene built successfully.");
         }
@@ -262,19 +266,21 @@ namespace RealGroundCricket.Scene
             ApplyMaterial(body, CreateMaterial("BowlerMat", BOWLER_COLOR, 0.3f, 0f));
         }
 
-        private void SetupMatchLogic()
+        private MatchController SetupMatchLogic()
         {
             GameObject logicGO = new GameObject(LOGIC_NAME);
 
             logicGO.AddComponent<Bowling>();
             logicGO.AddComponent<Batting>();
-            logicGO.AddComponent<MatchController>();
+            MatchController match = logicGO.AddComponent<MatchController>();
 
             // Touch/mouse controls (tap = release/defend, swipe = shot).
             logicGO.AddComponent<SwipeInput>();
 
             // On-screen score bug, grade popup and match messages.
             logicGO.AddComponent<Hud>();
+
+            return match;
         }
 
         private static Material CreateMaterial(string name, Color color, float smoothness = 0.3f, float metallic = 0f)
