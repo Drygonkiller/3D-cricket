@@ -31,7 +31,8 @@ namespace RealGroundCricket.MatchLogic
         CoverDrive = 2,
         Pull = 3,
         Cut = 4,
-        Lofted = 5
+        Lofted = 5,
+        Sweep = 6
     }
 
     /// <summary>
@@ -522,6 +523,7 @@ namespace RealGroundCricket.MatchLogic
                 case ShotType.Pull: return -65f;
                 case ShotType.Cut: return 70f;
                 case ShotType.Lofted: return 5f;
+                case ShotType.Sweep: return -45f;
                 default: return 0f;
             }
         }
