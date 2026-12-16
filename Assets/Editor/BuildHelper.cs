@@ -1,6 +1,7 @@
 #if UNITY_EDITOR
 using System.IO;
 using UnityEditor;
+using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 
@@ -13,7 +14,7 @@ namespace RealGroundCricket.Editor
     /// via RuntimeInitializeOnLoadMethod), adds it to the Build Settings, sets the
     /// Android Player Settings, and builds the APK.
     /// Run from the command line (batchmode) or the menu:
-    /// Real Ground Cricket &gt; Build Android APK.
+    /// Real Ground Cricket > Build Android APK.
     /// </summary>
     public static class BuildHelper
     {
@@ -26,7 +27,7 @@ namespace RealGroundCricket.Editor
         {
             EnsureMainScene();
 
-            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, APP_ID);
+            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, APP_ID);
             PlayerSettings.productName = "Real Ground Cricket 3D";
             PlayerSettings.bundleVersion = "0.1.0";
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel29;
@@ -52,7 +53,7 @@ namespace RealGroundCricket.Editor
             else
             {
                 Debug.LogError("[BuildHelper] APK build FAILED: " + summary.result +
-                               " — see the Editor log for errors.");
+                               " - see the Editor log for errors.");
                 throw new System.Exception("Android APK build failed: " + summary.result);
             }
         }
@@ -77,6 +78,7 @@ namespace RealGroundCricket.Editor
             {
                 if (s.path == SCENE_PATH && s.enabled) { listed = true; break; }
             }
+
             if (!listed)
             {
                 var list = new System.Collections.Generic.List<EditorBuildSettingsScene>(scenes);
