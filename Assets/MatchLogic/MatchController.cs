@@ -69,10 +69,11 @@ namespace RealGroundCricket.MatchLogic
         [SerializeField] private int maxWickets = 10;
         [SerializeField] private bool autoStartNextBall = true;
         [SerializeField] private float autoNextBallDelaySec = 2.0f;
+        [SerializeField] private float inningsBreakDelaySec = 3.0f;
 
         [Header("Player Input")]
-        [Tooltip("When enabled, this controller reads tap input for release and swing.")]
-        [SerializeField] private bool handlePlayerInput = true;
+        [Tooltip("When enabled, this controller reads tap input for release and swing. Keep OFF: SwipeInput owns all input, otherwise every touch fires a straight-drive tap on press-down before a swipe can be recognised.")]
+        [SerializeField] private bool handlePlayerInput = false;
 
         [Tooltip("Shot type submitted on a tap swing. Default StraightDrive.")]
         [SerializeField] private ShotType tapShotType = ShotType.StraightDrive;
@@ -88,6 +89,7 @@ namespace RealGroundCricket.MatchLogic
         private bool _awaitingSwing;
         private bool _ballAlreadyResolved;
         private float _nextBallAtSec = -1f;
+        private float _secondInningsAtSec = -1f;
 
         private bool _strikeIndicator = true;
 
@@ -165,6 +167,14 @@ namespace RealGroundCricket.MatchLogic
 
         private void Update()
         {
+            // First innings done: start the chase automatically after a short break.
+            if (_phase == MatchPhase.InningsBreak && _secondInningsAtSec > 0f && Time.time >= _secondInningsAtSec)
+            {
+                _secondInningsAtSec = -1f;
+                StartSecondInnings();
+                return;
+            }
+
             if (_phase != MatchPhase.Batting) return;
 
             if (_nextBallAtSec > 0f && Time.time >= _nextBallAtSec)
@@ -205,6 +215,7 @@ namespace RealGroundCricket.MatchLogic
             _awaitingSwing = false;
             _ballAlreadyResolved = false;
             _nextBallAtSec = -1f;
+            _secondInningsAtSec = -1f;
             _strikeIndicator = true;
 
             SetPhase(MatchPhase.Batting);
@@ -228,6 +239,7 @@ namespace RealGroundCricket.MatchLogic
             _awaitingSwing = false;
             _ballAlreadyResolved = false;
             _nextBallAtSec = -1f;
+            _secondInningsAtSec = -1f;
             _strikeIndicator = true;
 
             SetPhase(MatchPhase.Batting);
@@ -410,6 +422,7 @@ namespace RealGroundCricket.MatchLogic
                 _firstInnings = _currentInnings;
                 OnInningsComplete?.Invoke(_firstInnings);
                 SetPhase(MatchPhase.InningsBreak);
+                _secondInningsAtSec = Time.time + inningsBreakDelaySec;
             }
             else
             {
