@@ -19,7 +19,7 @@ must be in the build.
 4. Fielding — DONE below (chase, catch, run-out)
 5. Match flow — DONE below (T5, chase, Super Over)
 6. Ending — DONE below (result, highlights, scorecard)
-7. Presentation — later
+7. Presentation — DONE below (cameras, replays, sound)
 8. Budgets — later
 
 ---
@@ -510,5 +510,82 @@ must be in the build.
 - [ ] Confetti, handshakes, losing captain walk-off and crowd chant all play.
 - [ ] Trophy cutscene plays only on a 3rd straight win, and is skippable.
 
+---
 
-Status: Sections 1-6 published. Next: Section 7 Presentation.
+## 7. Presentation — cameras, replays, commentary, sound
+
+### 7.1 Broadcast cameras (the match is watched, not just played)
+- Main camera: behind the bowler's arm, high and slightly to the off side —
+  the classic TV angle. This is the camera for every ball.
+- Stump cam: low camera behind the stumps, used for 2 seconds on every appeal
+  (LBW, caught behind, stumped) and on every bowled.
+- High spidercam: top-down view from above the pitch, used for replays of
+  sixes and run-outs, showing the whole ground.
+- Close-up camera: on the batsman after a four or six, and on the bowler after
+  a wicket — face, sweat, smile or frustration, 2 seconds.
+- Camera cuts are instant (no fade longer than 0.2 seconds) and never happen
+  while the ball is in play — only between balls.
+
+### 7.2 Replay system (every big moment, again, in slow motion)
+- Every wicket and every six is auto-replayed in slow motion (0.5x speed) for
+  3 seconds, from the best camera angle, with a "REPLAY" tag in the corner.
+- Run-outs and great catches are also replayed — the moment the bails fly or
+  the ball lands in the hands, frame by frame.
+- Every replay is skippable with one tap; the game never waits for a replay
+  to finish before the next ball can be bowled.
+- Replays never show a wrong angle: a six is shown from spidercam, a bowled
+  from stump cam, a catch from the close-up.
+
+### 7.3 Commentary text lines (bottom of the screen)
+- One short line at the bottom after every notable event, shown for 2 seconds:
+  "What a shot!", "That was close!", "Huge appeal — and the finger goes up!",
+  "Fifty up for Rohit!", "What a catch!".
+- The line matches the event exactly — never a random line, never a line for
+  the wrong event (no "What a shot!" on a dot ball).
+- Commentary lines are text only in this version — no voice commentary yet.
+- The line never covers the batsman, the ball, or the RUN button.
+
+### 7.4 Crowd audio layers (four layers, mixed live)
+- Murmur: low crowd noise, always on, volume 30% — the base of every moment.
+- Cheer: on every four or six, volume jumps to 100% for 3 seconds, then fades.
+- Gasp: on a near miss (ball passing the bat, dropped catch, close LBW shout),
+  a sharp intake of breath from the crowd for 1 second.
+- Chanting: when the home team is winning or a batsman reaches fifty, the
+  crowd chants the team name or the player's name for 5 seconds.
+- The layers never clip or distort — maximum combined volume is capped at
+  90% of the device's output.
+
+### 7.5 Score bug design (team colours, always readable)
+- Batting team's colour fills the bug's background; the bowling team's colour
+  is the border. Green for the batting team in this game's default theme.
+- Text is white on the coloured background, bold, readable at arm's length on
+  a 6-inch phone screen.
+- The bug pulses once (0.3 seconds) when the score changes — a small flash
+  that says "look, something happened".
+
+### 7.6 Small details — presentation must feel like TV (do not skip)
+- Camera flashes from the crowd on big moments: 5–10 white flashes in the
+  stands when a six is hit or a wicket falls.
+- Spidercam wire shadow crosses the pitch once per over, slowly, for 2 seconds.
+- Commentator excitement rises with the required rate — more exclamation
+  marks and bigger words ("UNBELIEVABLE!") when 12+ runs are needed per over.
+- Stump microphone "thock" on every ball — the sound of the ball hitting the
+  bat or the pitch, picked up close, 0.1 seconds after contact.
+- Day-to-dusk light change across the match: the sun lowers, shadows lengthen,
+  floodlights grow brighter from the 1st over to the 5th — the same match,
+  visibly later in the day.
+- The broadcast score bug and the stadium scoreboard always agree (see
+  Section 5).
+
+### 7.7 Acceptance checks (how we know Section 7 is done right)
+- [ ] Main, stump, spidercam and close-up cameras each appear at the right
+  moments, never while the ball is in play.
+- [ ] Every wicket and six auto-replays in slow motion for 3 s, skippable.
+- [ ] Commentary lines match their events exactly, shown for 2 s.
+- [ ] Crowd murmur, cheer, gasp and chanting all trigger at the right moments.
+- [ ] Score bug is readable, team-coloured, and pulses on score changes.
+- [ ] Camera flashes, wire shadow, stump-mic "thock" and light change all
+  visible/audible in the phone video.
+
+
+Status: Sections 1-7 published. Next: Section 8 Budgets.
