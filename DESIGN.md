@@ -15,7 +15,7 @@ must be in the build.
 
 1. Opening — DONE below (menu, stadium, toss)
 2. Batting — DONE below (swipe controls, timing, shots)
-3. Bowling — later
+3. Bowling — DONE below (run-up, aim, ball types)
 4. Fielding — later
 5. Match flow — later
 6. Ending — later
@@ -178,4 +178,97 @@ must be in the build.
 - [ ] RUN tap gives at most 2 runs; boundary stops running automatically.
 - [ ] Bat-on-crease taps, glove adjust, and different bat sounds all present.
 
-Status: Sections 1-2 published. Next: Section 3 Bowling.
+---
+
+## 3. Bowling — run-up, aim, release
+
+### 3.1 Bowler run-up animation (10 steps, speed builds)
+- The bowler starts at the top of his mark, 10 steps from the crease.
+- Steps 1–3: slow jog, arms loose, head up, looking at the batsman.
+- Steps 4–7: speed builds, arms pumping, crowd murmur rises.
+- Steps 8–10: full sprint, jump at the crease, arm rotates over the top.
+- Whole run-up takes 2.5 seconds from first step to release, never faster,
+  never slower — the batsman reads the rhythm.
+- Different bowlers, same 10 steps: fast bowlers take longer strides, spinners
+  take short quick steps, but the count is always 10.
+
+### 3.2 Aim — drag to set line and length
+- Before the run-up starts, the player drags a finger on the pitch to move a
+  glowing circle — the target where the ball should land.
+- The circle shows line (off stump, middle, leg) and length (full, good length,
+  short) at the same time; dragging left/right moves the line, up/down moves
+  the length.
+- The circle stays visible for 1 second after the drag ends, then fades as the
+  bowler starts running — the player has already committed.
+- If the player does not drag, the ball lands on a default good length on off
+  stump — never a random ball.
+- Aiming takes at most 3 seconds; if the player waits longer, the bowler runs
+  in anyway with the last aim shown.
+
+### 3.3 Release timing — tap at the green zone
+- During the run-up a vertical meter appears on the right side of the screen
+  with a green zone in the middle (30% of the meter) and red zones above and
+  below it.
+- The player taps RELEASE when the moving marker is inside the green zone.
+- Green zone tap: ball lands exactly on the glowing circle, full pace and turn.
+- Red zone tap (too early or too late): ball lands 0.5 m away from the target
+  in a random direction — a bad ball the batsman can punish.
+- No tap at all: the bowler releases late automatically, ball lands short and
+  wide — the worst ball.
+
+### 3.4 Ball types (each with speed and turn numbers)
+- Fast: 135–145 km/h, no swing, straight, bounces high. The stock ball.
+- Inswing: 130–140 km/h, swings 0.5–1.0 m into the batsman in the air.
+- Outswing: 130–140 km/h, swings 0.5–1.0 m away from the batsman in the air.
+- Seam: 125–135 km/h, moves 0.3–0.6 m off the pitch after bouncing, either way.
+- Off-spin: 80–90 km/h, turns 0.5–1.2 m from off to leg after bouncing.
+- Leg-spin: 80–90 km/h, turns 0.5–1.2 m from leg to off after bouncing.
+- Googly: 80–90 km/h, looks like a leg-spin in the hand, turns the other way
+  (off to leg) — the batsman reads it wrong unless the timing is PERFECT.
+- Slower ball: 105–115 km/h, looks fast in the run-up, arrives 0.2 s late.
+- Yorker: 135–145 km/h, lands at the batsman's toes (within 0.5 m of the
+  crease) — hard to hit, easy to miss and be bowled.
+- Bouncer: 135–145 km/h, lands short, rises to shoulder height — batsman must
+  duck or pull; a pull mistimed is a catch.
+- The player picks the ball type before the over starts (one type per over in
+  this game, shown on the score bug) — no mid-over switching.
+
+### 3.5 Physics (how the ball moves after release)
+- Swing in the air: 0.5–1.5 m sideways, curving smoothly, stronger in the
+  first half of the flight, straighter near the bat.
+- Seam off the pitch: 0.3–0.6 m sideways in the 0.2 seconds after bouncing.
+- Spin turn: 0.3–1.2 m sideways after bouncing, depending on the bowler and
+  the pitch wear (more turn in the 4th and 5th overs).
+- Bounce height by length: full ball bounces to knee height, good length to
+  waist height, short ball to shoulder height, bouncer to head height.
+- The ball's speed is shown on the score bug for 2 seconds after each ball
+  (e.g. "142 km/h").
+
+### 3.6 Bowler animations
+- Jump at the crease: both feet off the ground for 0.2 seconds at delivery.
+- Arm rotation: full circle over the top for fast bowlers, quick round-arm
+  for spinners.
+- Follow-through: bowler runs 3 steps past the stumps after release, then
+  turns and walks back to his mark.
+- Appeal: on an LBW or bowled shout the bowler jumps, both arms up, and
+  shouts for 1 second while the fielders gather around him.
+
+### 3.7 Small details — bowling must feel real (do not skip)
+- Bowler shines the ball on his trousers before every over (2 seconds).
+- Run-up foot marks appear in the grass and stay there for the whole innings.
+- Sweat on the bowler's forehead in the close-up camera after a fast over.
+- Ball boy hands a new ball to the umpire at the start of each over.
+- Crowd hushes as the bowler runs in — murmur drops by half for 2 seconds.
+- The bowler's shadow stretches long across the pitch in the evening light.
+- Umpire at the bowler's end steps aside 1 metre as the bowler passes him.
+
+### 3.8 Acceptance checks (how we know Section 3 is done right)
+- [ ] Run-up is always 10 steps and 2.5 seconds, for every bowler type.
+- [ ] Dragging the glowing circle changes the landing spot exactly as aimed.
+- [ ] Green-zone tap lands on target; red-zone tap lands 0.5 m off.
+- [ ] All 10 ball types bowl at their stated speed and turn numbers.
+- [ ] Swing, seam and spin move the ball by the stated metres.
+- [ ] Ball speed shows on the score bug after every ball.
+- [ ] Shine-ball, foot marks, hush and ball-boy handover all visible.
+
+Status: Sections 1-3 published. Next: Section 4 Fielding.
